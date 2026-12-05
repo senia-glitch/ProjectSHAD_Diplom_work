@@ -75,10 +75,7 @@
             <p v-else class="muted">Не удалось определить ученика для переписки.</p>
           </div>
           <div v-else-if="detailTab === 'roadmap'" class="student-roadmap">
-            <template v-if="studentUserId">
-              <router-link :to="`/roadmap/students/${studentUserId}`" class="student-roadmap-full">Открыть на всю страницу →</router-link>
-              <RoadmapBoard mode="tutor" :partner-id="studentUserId" />
-            </template>
+            <RoadmapBoard v-if="studentUserId" mode="tutor" :partner-id="studentUserId" :full-link="`/roadmap/students/${studentUserId}`" />
             <p v-else class="muted">Не удалось определить ученика для дорожной карты.</p>
           </div>
           <StudentActivity v-else-if="detailTab !== 'terms'" :student-id="selected.student_id" :tab="detailTab" />
@@ -683,9 +680,7 @@ onMounted(fetchRoster)
 
 .detail-panel { background: var(--color-white); border-radius: var(--radius-lg); border: 1px solid var(--color-gray-200); padding: 24px; }
 .student-chat { height: 440px; display: flex; flex-direction: column; }
-.student-roadmap { display: grid; gap: 8px; min-width: 0; }
-.student-roadmap-full { justify-self: end; font-size: 13px; color: var(--muted); text-decoration: none; }
-.student-roadmap-full:hover { color: var(--text); }
+.student-roadmap { min-width: 0; }
 .detail-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 4px 0 16px; }
 .detail-tab { border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; padding: 8px 12px; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
 .detail-tab:hover:not(:disabled) { color: var(--text); }

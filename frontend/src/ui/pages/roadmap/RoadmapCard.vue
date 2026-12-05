@@ -1,87 +1,72 @@
 <template>
   <article
     class="rm-card"
-    :class="{ 'rm-card--drag': dragging }"
+    :class="{ 'rm-card--drag': dragging, 'rm-card--grab': draggableCard }"
     :style="{ '--lane': laneColor }"
-    :draggable="editable"
-    tabindex="0"
-    :aria-label="`Карточка от ${createdText}`"
+    :draggable="draggableCard"
     @dragstart="onDragStart"
     @dragend="$emit('dragend')"
-    @keydown.enter.self.prevent="$emit('open')"
-    @click="$emit('open')"
   >
     <header class="rm-card-head">
-      <span class="rm-date" title="Дата создания">{{ createdText }}</span>
-      <div v-if="editable" class="rm-tools" @click.stop>
-        <button type="button" class="rm-tool" :disabled="!canLeft" aria-label="На дорожку левее" title="Левее" @click="$emit('lane', -1)">←</button>
-        <button type="button" class="rm-tool" :disabled="!canRight" aria-label="На дорожку правее" title="Правее" @click="$emit('lane', 1)">→</button>
-        <button type="button" class="rm-tool" :disabled="first" aria-label="Выше в цепочке" title="Выше" @click="$emit('step', -1)">↑</button>
-        <button type="button" class="rm-tool" :disabled="last" aria-label="Ниже в цепочке" title="Ниже" @click="$emit('step', 1)">↓</button>
+      <button type="button" class="rm-card-open" :aria-label="`Открыть карточку от ${createdText}`" @click="$emit('open')">
+        <span class="rm-date">{{ createdText }}</span>
+      </button>
+      <div v-if="editable" class="rm-tools">
+        <button type="button" class="ibtn" :disabled="!canLeft" data-tip="Левее" aria-label="Перенести на дорожку левее" @click="$emit('lane', -1)"><UiIcon name="arrowLeft" /></button>
+        <button type="button" class="ibtn" :disabled="!canRight" data-tip="Правее" aria-label="Перенести на дорожку правее" @click="$emit('lane', 1)"><UiIcon name="arrowRight" /></button>
+        <button type="button" class="ibtn" :disabled="first" data-tip="Выше" aria-label="Поднять в цепочке" @click="$emit('step', -1)"><UiIcon name="arrowUp" /></button>
+        <button type="button" class="ibtn" :disabled="last" data-tip="Ниже" aria-label="Опустить в цепочке" @click="$emit('step', 1)"><UiIcon name="arrowDown" /></button>
       </div>
     </header>
 
-    <div v-if="card.lesson || card.quiz" class="rm-links">
-      <span v-if="card.lesson" class="rm-chip" :title="lessonTitle">
+    <ul v-if="card.lesson || card.quiz" class="rm-facts">
+      <li v-if="card.lesson">
         <UiIcon name="calendar" />
-        <span class="rm-nowrap">{{ lessonText }}</span>
-        <em :style="{ color: lessonStatusColor }">{{ lessonStatusText }}</em>
-      </span>
-      <span v-if="card.quiz" class="rm-chip" :title="card.quiz.title">
+        <span class="rm-fact-text">Урок {{ lessonTime }}</span>
+        <span class="pill" :class="`pill-${lessonPill.pill}`">{{ lessonPill.label }}</span>
+      </li>
+      <li v-if="card.quiz">
         <UiIcon name="tests" />
-        <span class="rm-chip-text">{{ card.quiz.title }}</span>
-        <em v-if="card.quiz.last_result" class="rm-ok">{{ scoreText }}</em>
-        <em v-else class="rm-muted">не пройден</em>
-      </span>
-    </div>
+        <span class="rm-fact-text" :title="card.quiz.title">{{ card.quiz.title }}</span>
+        <span v-if="card.quiz.last_result" class="pill pill-green">{{ scoreText }}</span>
+        <span v-else class="pill pill-gray">не пройден</span>
+      </li>
+    </ul>
 
-    <div v-if="card.text" class="pp rm-text"><MarkdownView :source="card.text" clamp /></div>
-    <p v-else-if="!card.lesson && !card.quiz" class="rm-empty">Пустая карточка</p>
+    <div v-if="card.text" class="rm-text"><MarkdownView :source="card.text" clamp /></div>
+    <p v-else-if="!card.lesson && !card.quiz" class="rm-empty">Пустая карточка — нажмите, чтобы заполнить</p>
   </article>
 </template>
 
 <script setup>
-// Узел дорожной карты: дата создания, урок и тест, начало Markdown-текста.
-// Репетитору — перенос кнопками (дорожка, место в цепочке) и перетаскиванием.
+// Узел дорожной карты: дата создания, урок и тест плашками, начало Markdown-текста.
+// Вся карточка открывается кликом (кнопка-дата растянута на карточку); перенос — значками и перетаскиванием.
 import { computed } from 'vue'
 import { UiIcon } from '../../components/index.js'
 import MarkdownView from '../../components/MarkdownView.vue'
-import { LESSON_STATUSES, ROADMAP_LANES } from '../../../logic/constants/index.js'
-import { fmtDateTime, neighbourLane, quizScoreText, toDateStr } from '../../../logic/utils/index.js'
+import { ROADMAP_LANES, ROADMAP_LESSON_PILLS } from '../../../logic/constants/index.js'
+import { neighbourLane, quizScoreText, roadmapDate, roadmapLessonState, roadmapLessonTime } from '../../../logic/utils/index.js'
 
 const props = defineProps({
   card: { type: Object, required: true },
   editable: { type: Boolean, default: false },
+  draggableCard: { type: Boolean, default: false },
   first: { type: Boolean, default: false },
   last: { type: Boolean, default: false },
   dragging: { type: Boolean, default: false },
 })
 const emit = defineEmits(['open', 'lane', 'step', 'dragstart', 'dragend'])
 
-const ruDate = (iso) => {
-  const d = toDateStr(iso)
-  return d ? d.split('-').reverse().join('.') : ''
-}
-const createdText = computed(() => ruDate(props.card.created_at))
+const createdText = computed(() => roadmapDate(props.card.created_at))
 const laneColor = computed(() => (ROADMAP_LANES.find((l) => l.value === props.card.lane) || ROADMAP_LANES[0]).color)
 const canLeft = computed(() => !!neighbourLane(props.card.lane, -1))
 const canRight = computed(() => !!neighbourLane(props.card.lane, 1))
-
-const lessonText = computed(() => {
-  const l = props.card.lesson
-  return l ? `Урок ${fmtDateTime(l.start_time).slice(8, 10)}.${fmtDateTime(l.start_time).slice(5, 7)} ${fmtDateTime(l.start_time).slice(11)}` : ''
-})
-const lessonTitle = computed(() => (props.card.lesson ? `Урок ${fmtDateTime(props.card.lesson.start_time)}` : ''))
-const lessonStatus = computed(() => LESSON_STATUSES.find((s) => s.value === props.card.lesson?.status))
-const lessonStatusText = computed(() => {
-  if (props.card.lesson?.cancelled_for_student) return 'запись отменена'
-  return (lessonStatus.value?.label || props.card.lesson?.status || '').toLowerCase()
-})
-const lessonStatusColor = computed(() => (props.card.lesson?.cancelled_for_student ? 'var(--danger)' : 'var(--muted)'))
+const lessonTime = computed(() => roadmapLessonTime(props.card.lesson?.start_time))
+const lessonPill = computed(() => ROADMAP_LESSON_PILLS[roadmapLessonState(props.card.lesson)] || { pill: 'gray', label: props.card.lesson?.status || '' })
 const scoreText = computed(() => quizScoreText(props.card.quiz?.last_result))
 
 function onDragStart(event) {
-  if (!props.editable) return
+  if (!props.draggableCard) return
   event.dataTransfer.effectAllowed = 'move'
   event.dataTransfer.setData('text/plain', String(props.card.id))
   emit('dragstart')
@@ -90,43 +75,53 @@ function onDragStart(event) {
 
 <style scoped>
 .rm-card {
-  position: relative; z-index: 1; display: grid; gap: 8px; min-width: 0;
-  padding: 10px 12px 10px 14px; border: 1px solid var(--line); border-radius: var(--r);
-  background: var(--surface); box-shadow: var(--shadow-sm); cursor: pointer;
-  transition: border-color var(--t) var(--ease), transform var(--t) var(--ease), opacity var(--t) var(--ease);
+  position: relative; z-index: 2; display: grid; gap: 8px; min-width: 0; padding: 12px 12px 12px 16px;
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
+  transition: border-color var(--t) var(--ease), opacity var(--t) var(--ease);
 }
-.rm-card::before {
-  content: ''; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--lane);
+.rm-card::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--lane); }
+.rm-card:hover, .rm-card:focus-within { border-color: var(--accent); }
+.rm-card--grab { cursor: grab; }
+.rm-card--drag { opacity: .4; }
+
+.rm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+/* Кнопка-дата растянута на всю карточку: кликабельна вся карточка, значки — поверх. */
+.rm-card-open { all: unset; cursor: pointer; }
+.rm-card-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.rm-card-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rm-date { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Значки переноса — панелью поверх правого верхнего угла, при наведении или фокусе.
+   На сенсорных экранах — отдельной строкой внизу карточки, всегда видны. */
+.rm-tools {
+  position: absolute; z-index: 1; top: 6px; right: 6px; display: flex; padding: 2px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-sm);
+  opacity: 0; visibility: hidden; transition: opacity var(--t) var(--ease), visibility var(--t) var(--ease);
 }
-.rm-card:hover, .rm-card:focus-visible { border-color: var(--lane); outline: none; }
-.rm-card[draggable='true'] { cursor: grab; }
-.rm-card--drag { opacity: .45; }
-.rm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
-.rm-date { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.rm-tools { display: flex; gap: 2px; opacity: 0; transition: opacity var(--t) var(--ease); }
-.rm-card:hover .rm-tools, .rm-card:focus-within .rm-tools { opacity: 1; }
-@media (hover: none) { .rm-tools { opacity: 1; } }
-.rm-tool {
-  width: 24px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
-  background: transparent; color: var(--muted); font-size: 12px; line-height: 1; cursor: pointer;
+.rm-card:hover .rm-tools, .rm-card:focus-within .rm-tools { opacity: 1; visibility: visible; }
+@media (hover: none) {
+  .rm-card-head { flex-wrap: wrap; row-gap: 4px; }
+  .rm-tools { position: relative; margin: -4px -4px -4px auto; padding: 0; border: 0; background: none; box-shadow: none; opacity: 1; visibility: visible; }
 }
-.rm-tool:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); }
-.rm-tool:disabled { opacity: .35; cursor: default; }
-.rm-links { display: flex; flex-wrap: wrap; gap: 6px; }
-.rm-chip {
-  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: 100%; padding: 3px 8px;
-  border: 1px solid var(--line); border-radius: 8px; font-size: 12px; line-height: 1.4; color: var(--text);
-}
-.rm-chip :deep(.ui-icon) { width: 13px; height: 13px; flex: none; color: var(--muted); }
-.rm-chip em { font-style: normal; white-space: nowrap; }
-.rm-nowrap { white-space: nowrap; }
-.rm-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.rm-ok { color: var(--ok); }
-.rm-muted { color: var(--muted); }
-.rm-text { font-size: 13px; min-width: 0; }
-.rm-text :deep(.prose) { font-size: 13px; line-height: 1.5; }
-.rm-text :deep(.prose p), .rm-text :deep(.prose ul), .rm-text :deep(.prose ol) { margin: .25em 0; }
-.rm-text :deep(.prose h1), .rm-text :deep(.prose h2), .rm-text :deep(.prose h3) { font-size: 14px; margin: .2em 0; }
-.rm-text :deep(.prose.clamp) { max-height: 4.8em; overflow: hidden; }
-.rm-empty { margin: 0; font-size: 12px; color: var(--muted); font-style: italic; }
+.rm-tools .ibtn { width: 28px; height: 28px; }
+.rm-tools .ibtn :deep(.ui-icon) { width: 15px; height: 15px; }
+.rm-tools .ibtn:disabled { opacity: .3; cursor: default; background: transparent; color: var(--muted); }
+.rm-tools [data-tip]::after { top: auto; bottom: calc(100% + 6px); transform: translate(-50%, 3px); }
+.rm-tools [data-tip]:hover::after, .rm-tools [data-tip]:focus-visible::after { transform: translate(-50%, 0); }
+
+.rm-facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.rm-facts li { display: grid; grid-template-columns: 15px minmax(0, 1fr); align-items: center; gap: 4px 8px; font-size: 13px; color: var(--text); }
+.rm-facts :deep(.ui-icon) { width: 15px; height: 15px; color: var(--muted); }
+.rm-fact-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-facts .pill { grid-column: 2; justify-self: start; }
+
+.rm-text { min-width: 0; }
+.rm-text :deep(.prose) { font-size: 13px; line-height: 1.5; max-width: none; color: var(--text); }
+.rm-text :deep(.prose.clamp) { max-height: 4.5em; overflow: hidden; }
+.rm-text :deep(.prose.clamp.is-cut) { -webkit-mask-image: linear-gradient(#000 50%, transparent); mask-image: linear-gradient(#000 50%, transparent); }
+.rm-text :deep(.prose > *) { margin: 0 0 .2em; }
+.rm-text :deep(.prose :is(h1, h2, h3, h4)) { font-size: 13.5px; margin: 0 0 .2em; }
+.rm-text :deep(.prose :is(ul, ol)) { margin: 0; padding-left: 1.2em; }
+.rm-text :deep(.prose li) { margin: 0; }
+.rm-empty { margin: 0; font-size: 12.5px; color: var(--muted); }
 </style>

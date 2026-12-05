@@ -31,3 +31,27 @@ describe('roadmap utils', () => {
     expect(quizScoreText(null)).toBe('')
   })
 })
+
+describe('roadmap formatting and connectors', async () => {
+  const { roadmapDate, roadmapLessonTime, roadmapLessonState, connectorPath } = await import('./roadmap.js')
+
+  it('formats dates in Russian', () => {
+    expect(roadmapDate('2026-12-06T05:30:00')).toBe('6 дек 2026')
+    expect(roadmapLessonTime('2026-05-09T06:00:00')).toBe('9 мая, 06:00')
+    expect(roadmapDate('')).toBe('')
+  })
+
+  it('prefers cancelled participation over lesson status', () => {
+    expect(roadmapLessonState({ status: 'FINISHED', cancelled_for_student: true })).toBe('STUDENT_CANCELLED')
+    expect(roadmapLessonState({ status: 'NO_SHOW' })).toBe('NO_SHOW')
+    expect(roadmapLessonState(null)).toBe('')
+  })
+
+  it('draws straight and rounded orthogonal links', () => {
+    expect(connectorPath({ x: 10, y: 0 }, { x: 10, y: 40 })).toBe('M10 0V40')
+    expect(connectorPath({ x: 0, y: 0 }, { x: 100, y: 40 }, 20, 10)).toBe('M0 0V10Q0 20 10 20H90Q100 20 100 30V40')
+    expect(connectorPath({ x: 100, y: 0 }, { x: 0, y: 40 }, 20, 10)).toBe('M100 0V10Q100 20 90 20H10Q0 20 0 30V40')
+    // Узкий зазор: радиус не больше половины расстояния.
+    expect(connectorPath({ x: 0, y: 0 }, { x: 6, y: 40 }, 20, 10)).toBe('M0 0V17Q0 20 3 20H3Q6 20 6 23V40')
+  })
+})

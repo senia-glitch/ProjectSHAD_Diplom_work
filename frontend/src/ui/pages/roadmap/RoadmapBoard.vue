@@ -1,51 +1,82 @@
 <template>
-  <section class="rm" :aria-label="ariaLabel">
-    <div v-if="loading && !map" class="rm-state">Загрузка карты…</div>
-    <div v-else-if="error && !map" class="rm-state rm-state--err">{{ error }}</div>
-    <template v-else-if="map">
+  <section ref="rootRef" class="pp rm" :class="{ 'rm--compact': compact }" :aria-label="ariaLabel">
+    <div v-if="error && !map" class="notice error" role="alert">{{ error }}</div>
+    <div v-else-if="!map" class="skeleton tall" aria-hidden="true"></div>
+    <template v-else>
       <div class="rm-bar">
-        <p v-if="!map.can_edit && mode === 'tutor'" class="rm-note">Связи с учеником сейчас нет — карта доступна только для чтения.</p>
-        <p v-else-if="mode === 'student'" class="rm-note">Карту ведёт репетитор {{ map.tutor.name }}. Нажмите на карточку, чтобы прочитать её целиком.</p>
-        <p v-else class="rm-note">Карточки уроков появляются сами. Переносите карточки кнопками или перетаскиванием.</p>
-        <button v-if="editable" type="button" class="btn btn--pri btn--sm" @click="openNew('inbox')">
-          <UiIcon name="plus" /> Карточка
-        </button>
+        <p class="rm-note">{{ note }}</p>
+        <div class="rm-bar-actions">
+          <router-link v-if="fullLink" :to="fullLink" class="ibtn bordered" data-tip="На всю страницу" aria-label="Открыть карту на всю страницу">
+            <UiIcon name="open" />
+          </router-link>
+          <button v-if="editable" type="button" class="btn primary small" @click="openNew('inbox')">
+            <UiIcon name="plus" /> Карточка
+          </button>
+        </div>
       </div>
-      <p v-if="moveError" class="rm-state--err rm-inline-err" role="alert">{{ moveError }}</p>
+      <p v-if="moveError" class="error-text" role="alert">{{ moveError }}</p>
 
-      <div class="rm-scroll">
-        <div ref="boardRef" class="rm-board" :style="{ gridTemplateRows: `auto repeat(${Math.max(cards.length, 1)}, auto)` }">
+      <!-- Узкая ширина: подписи дорожек над «рельсами» -->
+      <ul v-if="compact" class="rm-legend" aria-label="Дорожки">
+        <li v-for="lane in ROADMAP_LANES" :key="lane.value" :style="{ '--lane': lane.color }" :title="lane.hint">
+          <span class="rm-dot"></span>{{ lane.label }}<small>{{ counts[lane.value] }}</small>
+        </li>
+      </ul>
+
+      <div v-if="!cards.length" class="empty">
+        <p class="muted">{{ editable ? 'Карта пока пуста. Карточки уроков появятся сами, свою можно добавить кнопкой «Карточка».' : 'Карта пока пуста.' }}</p>
+      </div>
+
+      <div v-else class="rm-scroll">
+        <div ref="boardRef" class="rm-board" :style="boardStyle">
+          <!-- Дорожки: колонки (широко) или рельсы (узко) -->
           <div
             v-for="(lane, li) in ROADMAP_LANES"
-            :key="`bg-${lane.value}`"
-            class="rm-lane-bg"
-            :style="{ gridColumn: li + 1, gridRow: `1 / ${Math.max(cards.length, 1) + 2}`, '--lane': lane.color }"
+            :key="`lane-${lane.value}`"
+            class="rm-lane"
+            :style="{ gridColumn: li + 1, gridRow: `1 / ${rowCount + 1}`, '--lane': lane.color }"
           ></div>
-          <header v-for="(lane, li) in ROADMAP_LANES" :key="lane.value" class="rm-lane-head" :style="{ gridColumn: li + 1, gridRow: 1, '--lane': lane.color }">
-            <span class="rm-lane-dot"></span>
-            <span class="rm-lane-title">{{ lane.label }}</span>
-            <span class="rm-lane-count">{{ counts[lane.value] }}</span>
-            <span class="rm-lane-hint">{{ lane.hint }}</span>
-            <button v-if="editable" type="button" class="rm-lane-add" :aria-label="`Новая карточка на дорожке «${lane.label}»`" title="Новая карточка" @click="openNew(lane.value)">+</button>
-          </header>
 
-          <svg class="rm-links" :width="svgSize.w" :height="svgSize.h" aria-hidden="true">
-            <defs>
-              <marker :id="arrowId" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                <path d="M0 0 10 5 0 10z" fill="var(--line-strong)" />
-              </marker>
-            </defs>
-            <path v-for="p in paths" :key="p.key" :d="p.d" class="rm-link" :marker-end="`url(#${arrowId})`" />
+          <template v-if="!compact">
+            <header
+              v-for="(lane, li) in ROADMAP_LANES"
+              :key="`head-${lane.value}`"
+              class="rm-head"
+              :style="{ gridColumn: li + 1, gridRow: 1, '--lane': lane.color }"
+            >
+              <span class="rm-dot"></span>
+              <span class="rm-head-text">
+                <strong>{{ lane.label }}</strong>
+                <small>{{ lane.hint }}</small>
+              </span>
+              <span class="rm-count">{{ counts[lane.value] }}</span>
+              <button
+                v-if="editable"
+                type="button"
+                class="ibtn rm-add"
+                data-tip="Добавить карточку"
+                :aria-label="`Новая карточка на дорожке «${lane.label}»`"
+                @click="openNew(lane.value)"
+              ><UiIcon name="plus" /></button>
+            </header>
+          </template>
+
+          <svg class="rm-links" :width="svgSize.w" :height="svgSize.h" :viewBox="`0 0 ${svgSize.w} ${svgSize.h}`" aria-hidden="true">
+            <g v-for="link in links" :key="link.key" :style="{ '--lane': link.color }">
+              <path class="rm-link" :d="link.d" />
+              <circle v-if="!compact" class="rm-port" :cx="link.from.x" :cy="link.from.y" r="3.5" />
+              <path v-if="!compact" class="rm-arrow" :d="`M${link.to.x - 4.5} ${link.to.y - 6}L${link.to.x} ${link.to.y - 1}L${link.to.x + 4.5} ${link.to.y - 6}`" />
+            </g>
           </svg>
 
-          <template v-if="dragId !== null">
+          <template v-if="dragId !== null && !compact">
             <template v-for="(_, row) in cards" :key="`drop-${row}`">
               <div
                 v-for="(lane, li) in ROADMAP_LANES"
                 :key="`drop-${row}-${lane.value}`"
                 class="rm-drop"
                 :class="{ 'rm-drop--over': over === `${row}:${lane.value}` }"
-                :style="{ gridColumn: li + 1, gridRow: row + 2, '--lane': lane.color }"
+                :style="{ gridColumn: li + 1, gridRow: row + firstRow, '--lane': lane.color }"
                 @dragover.prevent="over = `${row}:${lane.value}`"
                 @dragleave="over = over === `${row}:${lane.value}` ? '' : over"
                 @drop.prevent="dropAt(row, lane.value)"
@@ -53,27 +84,29 @@
             </template>
           </template>
 
-          <RoadmapCard
-            v-for="(card, i) in cards"
-            :key="card.id"
-            :data-card-id="card.id"
-            :card="card"
-            :editable="editable"
-            :first="i === 0"
-            :last="i === cards.length - 1"
-            :dragging="dragId === card.id"
-            :style="{ gridColumn: laneIndex(card.lane) + 1, gridRow: i + 2 }"
-            @open="openCard(card)"
-            @lane="(step) => move(card, { lane: neighbourLane(card.lane, step) })"
-            @step="(step) => move(card, { index: i + step })"
-            @dragstart="dragId = card.id"
-            @dragend="dragId = null; over = ''"
-          />
-
-          <div v-if="!cards.length" class="rm-empty" :style="{ gridColumn: '1 / -1', gridRow: 2 }">
-            <template v-if="editable">Карта пока пуста. Карточки уроков появятся сами, а свою можно добавить кнопкой «Карточка».</template>
-            <template v-else>Карта пока пуста.</template>
-          </div>
+          <template v-for="(card, i) in cards" :key="card.id">
+            <span
+              v-if="compact"
+              class="rm-node"
+              :data-anchor="card.id"
+              :style="{ gridColumn: laneIndex(card.lane) + 1, gridRow: i + firstRow, '--lane': laneColor(card.lane) }"
+            ></span>
+            <RoadmapCard
+              :data-anchor="compact ? null : card.id"
+              :card="card"
+              :editable="editable"
+              :draggable-card="editable && !compact"
+              :first="i === 0"
+              :last="i === cards.length - 1"
+              :dragging="dragId === card.id"
+              :style="{ gridColumn: compact ? 5 : laneIndex(card.lane) + 1, gridRow: i + firstRow }"
+              @open="openCard(card)"
+              @lane="(step) => move(card, { lane: neighbourLane(card.lane, step) })"
+              @step="(step) => move(card, { index: i + step })"
+              @dragstart="dragId = card.id"
+              @dragend="dragId = null; over = ''"
+            />
+          </template>
         </div>
       </div>
     </template>
@@ -84,8 +117,11 @@
 
 <script setup>
 // Дорожная карта ученика: четыре дорожки, карточки — узлы одной линейной цепочки.
-// Узел i стоит в строке i на колонке своей дорожки; стрелки соединяют соседние узлы.
-// mode="tutor" — карта ученика partnerId (правка, если связь действует); mode="student" — карта у репетитора partnerId.
+// Узел i стоит в строке i на своей дорожке; соседние узлы соединены линией «вниз — вбок — вниз».
+// Широко: дорожки — колонки, линии идут от карточки к карточке. Узко (меньше 880px по ширине
+// самой карты, например во вкладке карточки ученика или на телефоне): дорожки — четыре «рельса»
+// слева, узлы — точки на рельсах, карточки — справа во всю ширину.
+// mode="tutor" — карта ученика partnerId (правка, пока связь действует); mode="student" — карта у репетитора partnerId.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiIcon } from '../../components/index.js'
 import RoadmapCard from './RoadmapCard.vue'
@@ -93,24 +129,26 @@ import CardEditor from './CardEditor.vue'
 import { ROADMAP_LANES } from '../../../logic/constants/index.js'
 import { loadStudentRoadmap, loadTutorRoadmap, moveRoadmapCard } from '../../../logic/actions/index.js'
 import { useRoadmapStore } from '../../../logic/store/index.js'
-import { laneIndex, neighbourLane } from '../../../logic/utils/index.js'
+import { connectorPath, laneIndex, neighbourLane } from '../../../logic/utils/index.js'
 
 const props = defineProps({
   mode: { type: String, default: 'student', validator: (v) => ['tutor', 'student'].includes(v) },
   partnerId: { type: Number, required: true },
+  fullLink: { type: String, default: '' },
 })
 
+const COMPACT_WIDTH = 880
 const store = useRoadmapStore()
-const loading = ref(false)
 const error = ref('')
 const moveError = ref('')
+const rootRef = ref(null)
 const boardRef = ref(null)
 const editorRef = ref(null)
 const dragId = ref(null)
 const over = ref('')
-const paths = ref([])
+const links = ref([])
 const svgSize = ref({ w: 0, h: 0 })
-const arrowId = `rm-arrow-${Math.random().toString(36).slice(2, 8)}`
+const compact = ref(false)
 
 const mapKey = computed(() => `${props.mode}:${props.partnerId}`)
 const map = computed(() => (store.key === mapKey.value ? store.map : null))
@@ -118,17 +156,25 @@ const cards = computed(() => map.value?.cards || [])
 const editable = computed(() => props.mode === 'tutor' && !!map.value?.can_edit)
 const counts = computed(() => Object.fromEntries(ROADMAP_LANES.map((l) => [l.value, cards.value.filter((c) => c.lane === l.value).length])))
 const ariaLabel = computed(() => (props.mode === 'tutor' ? 'Дорожная карта ученика' : 'Моя дорожная карта'))
+const firstRow = computed(() => (compact.value ? 1 : 2))
+const rowCount = computed(() => cards.value.length + firstRow.value - 1)
+const boardStyle = computed(() => ({ gridTemplateRows: `${compact.value ? '' : 'auto '}repeat(${Math.max(cards.value.length, 1)}, auto)` }))
+const note = computed(() => {
+  if (props.mode === 'student') return `Карту ведёт ${map.value?.tutor?.name || 'репетитор'}. Нажмите на карточку, чтобы прочитать её целиком.`
+  if (!editable.value) return 'Связи с учеником сейчас нет — карта доступна только для чтения.'
+  return compact.value
+    ? 'Карточки уроков появляются сами. Переносите карточки значками на карточке.'
+    : 'Карточки уроков появляются сами. Переносите карточки значками или перетаскиванием.'
+})
+const laneColor = (lane) => (ROADMAP_LANES.find((l) => l.value === lane) || ROADMAP_LANES[0]).color
 
 async function load() {
-  loading.value = true
   error.value = ''
   try {
     if (props.mode === 'tutor') await loadTutorRoadmap(props.partnerId)
     else await loadStudentRoadmap(props.partnerId)
   } catch (e) {
     error.value = e.message || 'Не удалось загрузить карту'
-  } finally {
-    loading.value = false
   }
 }
 
@@ -158,33 +204,59 @@ function dropAt(row, lane) {
   if (card) move(card, { lane, index: row })
 }
 
-// Стрелки между соседними узлами: от низа карточки к верху следующей.
+// Линии цепочки. Широко: от низа карточки к верху следующей, горизонтальный участок —
+// посередине промежутка между строками. Узко: между центрами точек на рельсах.
 function drawLinks() {
   const board = boardRef.value
-  if (!board) return
-  const box = board.getBoundingClientRect()
-  svgSize.value = { w: board.scrollWidth, h: board.scrollHeight }
-  const nodes = cards.value.map((c) => board.querySelector(`[data-card-id="${c.id}"]`))
-  const next = []
-  for (let i = 0; i + 1 < nodes.length; i++) {
-    const a = nodes[i]?.getBoundingClientRect()
-    const b = nodes[i + 1]?.getBoundingClientRect()
-    if (!a || !b) continue
-    const x1 = a.left + a.width / 2 - box.left
-    const y1 = a.bottom - box.top
-    const x2 = b.left + b.width / 2 - box.left
-    const y2 = b.top - box.top - 2
-    const bend = Math.max(8, (y2 - y1) / 2)
-    next.push({ key: `${cards.value[i].id}-${cards.value[i + 1].id}`, d: `M${x1} ${y1} C${x1} ${y1 + bend} ${x2} ${y2 - bend} ${x2} ${y2}` })
+  if (!board) {
+    links.value = []
+    return
   }
-  paths.value = next
+  const box = board.getBoundingClientRect()
+  svgSize.value = { w: Math.ceil(box.width), h: Math.ceil(box.height) }
+  const rects = cards.value.map((c) => board.querySelector(`[data-anchor="${c.id}"]`)?.getBoundingClientRect())
+  const next = []
+  for (let i = 0; i + 1 < rects.length; i++) {
+    const a = rects[i]
+    const b = rects[i + 1]
+    if (!a || !b) continue
+    let from
+    let to
+    let mid
+    if (compact.value) {
+      from = { x: a.left + a.width / 2 - box.left, y: a.top + a.height / 2 - box.top }
+      to = { x: b.left + b.width / 2 - box.left, y: b.top + b.height / 2 - box.top }
+      mid = (from.y + to.y) / 2
+    } else {
+      from = { x: a.left + a.width / 2 - box.left, y: a.bottom - box.top }
+      to = { x: b.left + b.width / 2 - box.left, y: b.top - box.top }
+      mid = from.y + (to.y - from.y) / 2
+    }
+    next.push({
+      key: `${cards.value[i].id}-${cards.value[i + 1].id}`,
+      d: connectorPath(from, to, mid, compact.value ? 6 : 12),
+      from,
+      to,
+      color: laneColor(cards.value[i + 1].lane),
+    })
+  }
+  links.value = next
 }
 
 let observer = null
-const redraw = () => nextTick(() => requestAnimationFrame(drawLinks))
+let frame = 0
+function redraw() {
+  cancelAnimationFrame(frame)
+  nextTick(() => { frame = requestAnimationFrame(drawLinks) })
+}
+function measure() {
+  const width = rootRef.value?.clientWidth || 0
+  if (width) compact.value = width < COMPACT_WIDTH
+  redraw()
+}
 
 watch(mapKey, load)
-watch(cards, redraw, { deep: true })
+watch([cards, compact], redraw, { deep: true })
 watch(boardRef, (el, old) => {
   if (old && observer) observer.unobserve(old)
   if (el && observer) observer.observe(el)
@@ -192,52 +264,93 @@ watch(boardRef, (el, old) => {
 })
 
 onMounted(() => {
-  if (typeof ResizeObserver !== 'undefined') observer = new ResizeObserver(redraw)
-  if (boardRef.value && observer) observer.observe(boardRef.value)
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(measure)
+    if (rootRef.value) observer.observe(rootRef.value)
+    if (boardRef.value) observer.observe(boardRef.value)
+  }
+  measure()
   load()
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  cancelAnimationFrame(frame)
+})
 
 defineExpose({ reload: load })
 </script>
 
 <style scoped>
-.rm { display: grid; gap: 12px; min-width: 0; }
-.rm-state { padding: 24px; text-align: center; color: var(--muted); }
-.rm-state--err { color: var(--danger); }
-.rm-inline-err { margin: 0; font-size: 13px; }
-.rm-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rm { display: grid; gap: 16px; min-width: 0; }
+.rm .skeleton { height: 320px; }
+.rm-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .rm-note { margin: 0; font-size: 13px; color: var(--muted); }
-.rm-bar .btn :deep(.ui-icon) { width: 16px; height: 16px; }
-.rm-scroll { overflow-x: auto; padding-bottom: 4px; }
+.rm-bar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.rm-bar-actions .btn :deep(.ui-icon) { width: 16px; height: 16px; }
+.rm-bar-actions .ibtn :deep(.ui-icon) { width: 17px; height: 17px; }
+.rm-bar-actions [data-tip]::after { left: auto; right: 0; transform: translateY(-3px); }
+.rm-bar-actions [data-tip]:hover::after, .rm-bar-actions [data-tip]:focus-visible::after { transform: none; }
+
+.rm-scroll { min-width: 0; }
 .rm-board {
-  position: relative; display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr));
-  column-gap: 14px; row-gap: 22px; min-width: 780px; padding-bottom: 12px;
+  position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 16px; row-gap: 24px; padding-bottom: 16px;
 }
-.rm-lane-bg {
-  border-radius: var(--r-lg); background: color-mix(in srgb, var(--lane) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--lane) 18%, transparent); margin-bottom: -12px;
+
+/* Дорожки-колонки */
+.rm-lane {
+  border: 1px solid var(--line); border-radius: var(--r-lg); margin-bottom: -16px;
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  box-shadow: inset 0 2px 0 var(--lane);
 }
-.rm-lane-head {
-  position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: auto 1fr auto auto; align-items: center;
-  column-gap: 8px; padding: 10px 12px 6px;
+.rm-head {
+  position: relative; z-index: 2; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center; gap: 8px; padding: 16px 8px 0 16px;
 }
-.rm-lane-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--lane); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 22%, transparent); }
-.rm-lane-title { font-weight: 600; font-size: 14px; }
-.rm-lane-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.rm-lane-hint { grid-column: 2 / 4; font-size: 12px; color: var(--muted); }
-.rm-lane-add {
-  grid-row: 1; grid-column: 4; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
-  background: transparent; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer;
+.rm-head-text { display: grid; min-width: 0; line-height: 1.3; }
+.rm-head-text strong, .rm-head-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-head-text strong { font-size: 14px; font-weight: 600; color: var(--text); }
+.rm-head-text small { font-size: 12px; color: var(--muted); }
+.rm-count {
+  min-width: 22px; padding: 2px 7px; border-radius: 999px; background: var(--surface-2);
+  font-size: 12px; line-height: 1.4; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums;
 }
-.rm-lane-add:hover { color: var(--text); border-color: var(--lane); }
+.rm-add { width: 28px; height: 28px; }
+.rm-add :deep(.ui-icon) { width: 16px; height: 16px; }
+.rm-head .rm-add[data-tip]::after { left: auto; right: 0; transform: translateY(-3px); }
+.rm-head .rm-add[data-tip]:hover::after, .rm-head .rm-add[data-tip]:focus-visible::after { transform: none; }
+.rm-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--lane); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lane) 22%, transparent); }
 .rm-board > :deep(.rm-card) { margin: 0 8px; }
-.rm-links { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: visible; }
-.rm-link { fill: none; stroke: var(--line-strong); stroke-width: 2; }
+
+/* Линии цепочки */
+.rm-links { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: visible; }
+.rm-link { fill: none; stroke: color-mix(in srgb, var(--lane) 70%, var(--line-strong)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rm-port { fill: var(--surface); stroke: color-mix(in srgb, var(--lane) 70%, var(--line-strong)); stroke-width: 2; }
+.rm-arrow { fill: none; stroke: color-mix(in srgb, var(--lane) 70%, var(--line-strong)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Перетаскивание */
 .rm-drop {
-  z-index: 3; margin: 0 8px; min-height: 48px; border: 1px dashed color-mix(in srgb, var(--lane) 45%, transparent);
-  border-radius: var(--r); background: color-mix(in srgb, var(--lane) 5%, transparent);
+  z-index: 3; margin: 0 8px; min-height: 56px; border: 1px dashed color-mix(in srgb, var(--lane) 55%, transparent);
+  border-radius: var(--r-lg); background: color-mix(in srgb, var(--lane) 6%, transparent);
 }
-.rm-drop--over { border-style: solid; background: color-mix(in srgb, var(--lane) 18%, transparent); }
-.rm-empty { z-index: 1; padding: 28px 16px; text-align: center; color: var(--muted); font-size: 14px; }
+.rm-drop--over { border-style: solid; background: color-mix(in srgb, var(--lane) 16%, transparent); }
+
+/* Узкая ширина: рельсы и точки */
+.rm-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rm-legend li {
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--line);
+  border-radius: 999px; font-size: 13px; color: var(--text);
+}
+.rm-legend .rm-dot { width: 8px; height: 8px; }
+.rm-legend small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.rm--compact .rm-board { grid-template-columns: repeat(4, 14px) minmax(0, 1fr); column-gap: 6px; row-gap: 16px; padding-bottom: 0; }
+.rm--compact .rm-lane {
+  justify-self: center; width: 2px; margin: -8px 0; border: 0; border-radius: 2px; box-shadow: none;
+  background: color-mix(in srgb, var(--lane) 22%, transparent);
+}
+.rm--compact .rm-board > :deep(.rm-card) { margin: 0 0 0 8px; }
+.rm-node {
+  position: relative; z-index: 4; align-self: center; justify-self: center; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--surface); border: 3px solid var(--lane);
+}
 </style>

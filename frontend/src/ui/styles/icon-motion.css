@@ -51,6 +51,12 @@
 /* Значок в неактивной кнопке не оживает. */
 :where(button:disabled, [aria-disabled="true"]) :is(.ui-icon, [data-icon] > svg) { animation: none !important; }
 
+:where(a, button, [role="button"], summary, label):is(:hover, :focus-visible) .ui-icon[data-name="arrowUp"] { animation: ico-up .45s var(--ease); }
+:where(a, button, [role="button"], summary, label):is(:hover, :focus-visible) .ui-icon[data-name="arrowDown"] { animation: ico-down .45s var(--ease); }
+:where(a, button, [role="button"], summary, label):is(:hover, :focus-visible) .ui-icon[data-name="route"] { animation: ico-nudge .6s var(--ease); }
+@keyframes ico-up { 0%, 100% { transform: none; } 45% { transform: translateY(-3px); } }
+@keyframes ico-down { 0%, 100% { transform: none; } 45% { transform: translateY(3px); } }
+
 @media (prefers-reduced-motion: reduce) {
   .ui-icon, [data-icon] > svg { animation: none !important; }
 }

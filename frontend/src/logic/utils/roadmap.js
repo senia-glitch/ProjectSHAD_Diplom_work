@@ -47,3 +47,42 @@ export function quizScoreText(result) {
   const num = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
   return `${num(score)} из ${num(max)} (${pct}%)`
 }
+
+const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
+const PARTS = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/
+
+// «9 дек 2026» — дата создания карточки (время уже в поясе пользователя).
+export function roadmapDate(iso) {
+  const m = PARTS.exec(String(iso || ''))
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : ''
+}
+
+// «9 дек, 06:00» — время урока на карточке.
+export function roadmapLessonTime(iso) {
+  const m = PARTS.exec(String(iso || ''))
+  if (!m) return ''
+  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}${m[4] ? `, ${m[4]}:${m[5]}` : ''}`
+}
+
+// Ключ плашки статуса урока для ученика: отменённая запись важнее статуса урока.
+export function roadmapLessonState(lesson) {
+  if (!lesson) return ''
+  return lesson.cancelled_for_student ? 'STUDENT_CANCELLED' : (lesson.status || 'SCHEDULED')
+}
+
+// Соединительная линия цепочки: вниз → по горизонтали в промежутке между строками → вниз,
+// углы скруглены. a, b — точки выхода и входа { x, y }; midY — уровень горизонтального участка.
+export function connectorPath(a, b, midY = (a.y + b.y) / 2, radius = 10) {
+  const dx = b.x - a.x
+  if (Math.abs(dx) < 1) return `M${a.x} ${a.y}V${b.y}`
+  const dir = dx > 0 ? 1 : -1
+  const r = Math.max(0, Math.min(radius, Math.abs(dx) / 2, midY - a.y, b.y - midY))
+  return [
+    `M${a.x} ${a.y}`,
+    `V${midY - r}`,
+    `Q${a.x} ${midY} ${a.x + dir * r} ${midY}`,
+    `H${b.x - dir * r}`,
+    `Q${b.x} ${midY} ${b.x} ${midY + r}`,
+    `V${b.y}`,
+  ].join('')
+}
