@@ -16,6 +16,7 @@ from app.utils.clock import to_utc_naive, utc_now
 from app.utils.json_codec import parse_row, serialize_for_db
 from app.utils.lessons import check_lesson_overlap, status_event, tutor_schedule_lock, with_status_event
 from app.utils.notifications import format_lesson_time, get_user_name, notify_participants
+from app.scenarios.roadmap.cards import issue_lesson_cards
 
 
 class TutorDecideLessonDTO(BaseDTO):
@@ -103,6 +104,8 @@ class TutorConfirmLessonScenario(BaseScenario):
                     "это время уже занято другим уроком",
                 )
 
+        # Подтверждённая заявка становится уроком — и карточкой на дорожной карте ученика.
+        await issue_lesson_cards(self._db, lesson["id"])
         tutor_name = await get_user_name(self._db, token.user_id)
         await notify_participants(
             self._db, lesson["id"], "lesson_confirmed",

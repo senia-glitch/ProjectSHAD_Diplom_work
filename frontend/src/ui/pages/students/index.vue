@@ -74,6 +74,13 @@
             <ChatThread v-if="studentUserId" compact :partner-id="studentUserId" :partner-name="selectedDetail?.student_name || studentName(selected.student_id)" />
             <p v-else class="muted">Не удалось определить ученика для переписки.</p>
           </div>
+          <div v-else-if="detailTab === 'roadmap'" class="student-roadmap">
+            <template v-if="studentUserId">
+              <router-link :to="`/roadmap/students/${studentUserId}`" class="student-roadmap-full">Открыть на всю страницу →</router-link>
+              <RoadmapBoard mode="tutor" :partner-id="studentUserId" />
+            </template>
+            <p v-else class="muted">Не удалось определить ученика для дорожной карты.</p>
+          </div>
           <StudentActivity v-else-if="detailTab !== 'terms'" :student-id="selected.student_id" :tab="detailTab" />
           <template v-else>
           <div v-if="detailLoading" class="detail-loading">Загрузка данных...</div>
@@ -289,6 +296,7 @@ import MainLayout from '../../blocks/layout/MainLayout.vue'
 import StudentsTour from './StudentsTour.vue'
 import StudentActivity from './StudentActivity.vue'
 import ChatThread from '../messages/ChatThread.vue'
+import RoadmapBoard from '../roadmap/RoadmapBoard.vue'
 import { useUser, useLogout, useEscapeKey } from '../../composables/index.js'
 import {
   loadTutorStudents,
@@ -417,6 +425,7 @@ const DETAIL_TABS = [
   { key: 'payments', label: 'Оплаты' },
   { key: 'tests', label: 'Тесты' },
   { key: 'chat', label: 'Чат' },
+  { key: 'roadmap', label: 'Дорожная карта' },
 ]
 // Переписка ведётся с пользователем ученика (не с профилем).
 const studentUserId = computed(() => students.value.find((x) => x.student_id === selected.value?.student_id)?.user_id || null)
@@ -674,6 +683,9 @@ onMounted(fetchRoster)
 
 .detail-panel { background: var(--color-white); border-radius: var(--radius-lg); border: 1px solid var(--color-gray-200); padding: 24px; }
 .student-chat { height: 440px; display: flex; flex-direction: column; }
+.student-roadmap { display: grid; gap: 8px; min-width: 0; }
+.student-roadmap-full { justify-self: end; font-size: 13px; color: var(--muted); text-decoration: none; }
+.student-roadmap-full:hover { color: var(--text); }
 .detail-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 4px 0 16px; }
 .detail-tab { border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; padding: 8px 12px; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
 .detail-tab:hover:not(:disabled) { color: var(--text); }

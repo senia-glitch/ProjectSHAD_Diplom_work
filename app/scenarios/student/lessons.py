@@ -29,6 +29,7 @@ from app.utils.lessons import (
     TERMINAL_LESSON_STATUSES,
 )
 from app.scenarios.student.availability import free_windows
+from app.scenarios.roadmap.cards import issue_lesson_cards
 from core.dto import BaseDTO
 
 
@@ -486,6 +487,10 @@ class StudentCreateLessonScenario(BaseScenario):
                     raise ConflictError("Student is already a participant")
                 raise
 
+            if confirmed:
+                # Подтверждённый урок сразу появляется на дорожной карте ученика.
+                await issue_lesson_cards(self._db, lesson["id"])
+
             student_name = await get_user_name(self._db, token.user_id)
             if confirmed:
                 await _notify_tutor(
@@ -627,6 +632,7 @@ class StudentJoinLessonScenario(BaseScenario):
                 raise ConflictError("Student is already a participant")
             raise
 
+        await issue_lesson_cards(self._db, dto.lesson_id)
         await _notify_join(self._db, dto.lesson_id, token.user_id)
 
         return StudentJoinLessonResponse(participant_id=participant["id"])

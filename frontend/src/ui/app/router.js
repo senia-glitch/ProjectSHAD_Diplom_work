@@ -19,6 +19,10 @@ export const routes = [
   { path: '/tutors', name: 'tutors', component: () => import('../pages/tutors/index.vue'), meta: { roles: ['student'] } },
   { path: '/student-settings', name: 'student-settings', component: () => import('../pages/student-settings/index.vue'), meta: { roles: ['student'] } },
   { path: '/students', name: 'students', component: () => import('../pages/students/index.vue'), meta: { roles: ['tutor'] } },
+  // Дорожная карта ученика: репетитор ведёт карту ученика, ученик смотрит свою у каждого репетитора.
+  { path: '/roadmap/students/:studentId(\\d+)', name: 'roadmap-student', component: () => import('../pages/roadmap/index.vue'), meta: { roles: ['tutor'] } },
+  { path: '/roadmap', name: 'roadmap', component: () => import('../pages/roadmap/index.vue'), meta: { roles: ['student'] } },
+  { path: '/roadmap/:tutorId(\\d+)', name: 'roadmap-tutor', component: () => import('../pages/roadmap/index.vue'), meta: { roles: ['student'] } },
   { path: '/schedule', name: 'schedule', component: () => import('../pages/schedule/index.vue') },
   { path: '/upcoming', name: 'upcoming', component: () => import('../pages/upcoming/index.vue'), meta: { roles: ['tutor', 'student'] } },
   { path: '/lessons/:id', name: 'lesson', component: () => import('../pages/lesson/index.vue') },

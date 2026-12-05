@@ -15,6 +15,7 @@ from app.utils.participants import (
     is_cancelled_row,
 )
 from app.utils.notifications import notify_user, get_user_name, format_lesson_time
+from app.scenarios.roadmap.cards import issue_lesson_cards
 
 
 class TutorGetParticipantsDTO(BaseDTO):
@@ -191,6 +192,7 @@ class TutorAddParticipantScenario(BaseScenario):
                 raise ConflictError("Student is already a participant")
             raise
 
+        await issue_lesson_cards(self._db, dto.lesson_id)
         await _notify_participant_added(self._db, user_id, dto.student_user_id, lesson)
 
         return TutorAddParticipantResponse(

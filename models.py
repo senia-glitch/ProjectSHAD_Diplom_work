@@ -419,6 +419,37 @@ class ChatMessage(SQLModel, table=True):
     read_at: Optional[datetime] = Field(default=None, sa_column=_tz(nullable=True))
 
 
+class RoadmapCard(SQLModel, table=True):
+    """Карточка дорожной карты ученика у репетитора: дорожка, место в цепочке, Markdown, урок и тест."""
+    __tablename__ = "roadmap_cards"
+    __table_args__ = (sa.Index("ix_roadmap_cards_pair_position", "tutor_user_id", "student_user_id", "position"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    tutor_user_id: int = Field(sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False))
+    student_user_id: int = Field(sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False))
+    # inbox — не распределено, planned — запланировано, progress — в процессе, done — выполнено.
+    lane: str = Field(sa_column=sa.Column(sa.String(16), nullable=False, server_default="inbox"))
+    position: int = Field(sa_column=sa.Column(sa.Integer, nullable=False))
+    text: str = Field(default="", sa_column=sa.Column(sa.Text, nullable=False, server_default=""))
+    lesson_id: Optional[int] = Field(default=None, sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True))
+    quiz_id: Optional[int] = Field(default=None, sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("quizzes.id", ondelete="SET NULL"), nullable=True))
+    created_at: datetime = Field(sa_column=_tz())
+    updated_at: datetime = Field(sa_column=_tz())
+
+
+class RoadmapLessonMark(SQLModel, table=True):
+    """Урок уже выдал ученику автоматическую карточку: удалённая карточка не восстанавливается."""
+    __tablename__ = "roadmap_lesson_marks"
+    lesson_id: int = Field(sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True))
+    student_user_id: int = Field(sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True))
+    created_at: datetime = Field(sa_column=_tz())
+
+
 class SiteBlock(SQLModel, table=True):
     """Блок гостевой страницы: вид, заголовок, текст в Markdown и пункты (для преимуществ, шагов, вопросов)."""
     __tablename__ = "site_blocks"

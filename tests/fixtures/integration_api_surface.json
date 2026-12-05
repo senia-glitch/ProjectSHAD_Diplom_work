@@ -292,5 +292,61 @@
     "action": "chat.board_dialogs",
     "response": "DialogList",
     "scenario": "chat.dialogs"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/roadmap/students/{student_user_id}",
+    "action": "roadmap.tutor_view",
+    "response": "Roadmap",
+    "scenario": "roadmap.tutor_view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/roadmap/students/{student_user_id}/options",
+    "action": "roadmap.options",
+    "response": "RoadmapOptions",
+    "scenario": "roadmap.options"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/roadmap/students/{student_user_id}/cards",
+    "action": "roadmap.create_card",
+    "response": "Card",
+    "scenario": "roadmap.create_card"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/roadmap/students/{student_user_id}/order",
+    "action": "roadmap.reorder",
+    "response": "Reordered",
+    "scenario": "roadmap.reorder"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/roadmap/cards/{card_id}",
+    "action": "roadmap.update_card",
+    "response": "Card",
+    "scenario": "roadmap.update_card"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/roadmap/cards/{card_id}",
+    "action": "roadmap.delete_card",
+    "response": "Deleted",
+    "scenario": "roadmap.delete_card"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/roadmap/tutors",
+    "action": "roadmap.student_maps",
+    "response": "RoadmapPartnerList",
+    "scenario": "roadmap.student_maps"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/roadmap/tutors/{tutor_user_id}",
+    "action": "roadmap.student_view",
+    "response": "Roadmap",
+    "scenario": "roadmap.student_view"
   }
 ]

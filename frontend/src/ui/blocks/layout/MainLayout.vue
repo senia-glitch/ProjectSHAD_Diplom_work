@@ -205,6 +205,7 @@ const NAV = {
       ],
     },
     { key: 'tutors', to: '/tutors', label: 'Репетиторы', icon: 'users' },
+    { key: 'roadmap', to: '/roadmap', label: 'Дорожная карта', icon: 'pin' },
     { key: 'messages', to: '/messages', label: 'Сообщения', icon: 'chat' },
     {
       key: 'tools', label: 'Инструменты', icon: 'board',
