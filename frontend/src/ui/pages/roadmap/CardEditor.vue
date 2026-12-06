@@ -185,7 +185,11 @@ const optionsError = ref('')
 const confirmDelete = ref(false)
 
 const options = computed(() => store.options)
-const heading = computed(() => (props.editable && !card.value ? 'Новая карточка' : 'Карточка'))
+const heading = computed(() => {
+  const homework = props.editable ? form.is_homework : !!card.value?.homework
+  if (props.editable && !card.value) return homework ? 'Новое задание' : 'Новая карточка'
+  return homework ? 'Домашнее задание' : 'Карточка'
+})
 const createdText = computed(() => roadmapDate(card.value?.created_at))
 const laneOf = (value) => ROADMAP_LANES.find((l) => l.value === value) || ROADMAP_LANES[0]
 const hwState = computed(() => homeworkState(card.value?.homework, userNowIso()))
