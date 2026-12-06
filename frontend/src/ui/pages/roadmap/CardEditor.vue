@@ -257,9 +257,10 @@ defineExpose({ open, close })
 .rm-seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 4px 12px; cursor: pointer; }
 .rm-seg button:hover { color: var(--text); background: var(--surface-2); }
 .rm-seg button.on { background: var(--accent-soft); color: var(--accent); }
-.rm-text-field textarea { min-height: 180px; }
-.rm-preview { min-height: 180px; max-height: 45vh; overflow: auto; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r); }
-.rm-preview--read { min-height: 0; max-height: 50vh; }
+/* Правка и просмотр одной высоты: окно не прыгает при переключении. */
+.rm-text-field textarea { box-sizing: border-box; height: 200px; min-height: 120px; resize: vertical; }
+.rm-preview { box-sizing: border-box; height: 200px; overflow: auto; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r); }
+.rm-preview--read { height: auto; max-height: 50vh; }
 .rm-preview :deep(.prose) { font-size: 14.5px; line-height: 1.65; }
 
 .rm-read-facts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
