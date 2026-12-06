@@ -348,5 +348,33 @@
     "action": "roadmap.student_view",
     "response": "Roadmap",
     "scenario": "roadmap.student_view"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/roadmap/lessons/{lesson_id}/summary",
+    "action": "lessons.set_summary",
+    "response": "LessonSummary",
+    "scenario": "lessons.set_summary"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/roadmap/homework",
+    "action": "roadmap.student_homework",
+    "response": "HomeworkList",
+    "scenario": "roadmap.student_homework"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/roadmap/cards/{card_id}/done",
+    "action": "roadmap.homework_done",
+    "response": "Card",
+    "scenario": "roadmap.homework_done"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/roadmap/cards/{card_id}/done",
+    "action": "roadmap.homework_undo",
+    "response": "Card",
+    "scenario": "roadmap.homework_undo"
   }
 ]

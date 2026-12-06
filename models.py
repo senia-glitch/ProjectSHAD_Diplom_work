@@ -1,5 +1,5 @@
 from typing import Optional, List, Dict, Any
-from datetime import datetime, time
+from datetime import date, datetime, time
 
 from pydantic import NaiveDatetime
 from app.utils.clock import utc_now
@@ -422,7 +422,10 @@ class ChatMessage(SQLModel, table=True):
 class RoadmapCard(SQLModel, table=True):
     """Карточка дорожной карты ученика у репетитора: дорожка, место в цепочке, Markdown, урок и тест."""
     __tablename__ = "roadmap_cards"
-    __table_args__ = (sa.Index("ix_roadmap_cards_pair_position", "tutor_user_id", "student_user_id", "position"),)
+    __table_args__ = (
+        sa.Index("ix_roadmap_cards_pair_position", "tutor_user_id", "student_user_id", "position"),
+        sa.Index("ix_roadmap_cards_student_homework", "student_user_id", postgresql_where=sa.text("is_homework")),
+    )
     id: Optional[int] = Field(default=None, primary_key=True)
     tutor_user_id: int = Field(sa_column=sa.Column(
         sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False))
@@ -437,6 +440,20 @@ class RoadmapCard(SQLModel, table=True):
     quiz_id: Optional[int] = Field(default=None, sa_column=sa.Column(
         sa.Integer, sa.ForeignKey("quizzes.id", ondelete="SET NULL"), nullable=True))
     created_at: datetime = Field(sa_column=_tz())
+    updated_at: datetime = Field(sa_column=_tz())
+    # Домашнее задание: срок сдачи (дата) и отметка ученика «выполнил» с коротким комментарием.
+    is_homework: bool = Field(default=False, sa_column=sa.Column(sa.Boolean, nullable=False, server_default=sa.false()))
+    due_date: Optional[date] = Field(default=None, sa_column=sa.Column(sa.Date, nullable=True))
+    done_at: Optional[datetime] = Field(default=None, sa_column=_tz(nullable=True))
+    done_note: Optional[str] = Field(default=None, sa_column=sa.Column(sa.Text, nullable=True))
+
+
+class LessonSummary(SQLModel, table=True):
+    """Итог урока (Markdown): один на урок, пишет репетитор, видят участники."""
+    __tablename__ = "lesson_summaries"
+    lesson_id: int = Field(sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("lessons.id", ondelete="CASCADE"), primary_key=True))
+    text: str = Field(sa_column=sa.Column(sa.Text, nullable=False))
     updated_at: datetime = Field(sa_column=_tz())
 
 

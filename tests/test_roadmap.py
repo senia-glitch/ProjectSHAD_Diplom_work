@@ -214,6 +214,53 @@ def test_roadmap_on_postgresql(monkeypatch, tmp_path):
             # Но урок можно прикрепить к новой карточке вручную.
             manual = request("POST", f"/roadmap/students/{sid}/cards", tutor, {"lesson_id": lid}, status=201)
             assert manual["lesson"]["id"] == lid and manual["lane"] == "inbox"
+
+            # Итог урока: пишет репетитор урока, видят участники и карточка с этим уроком.
+            assert request("GET", f"/tutor/lessons/{lid}", tutor)["summary"] is None
+            request("PUT", f"/roadmap/lessons/{lid}/summary", other_tutor, {"text": "чужой"}, status=404)
+            request("PUT", f"/roadmap/lessons/{lid}/summary", student, {"text": "ученик"}, status=403)
+            saved = request("PUT", f"/roadmap/lessons/{lid}/summary", tutor, {"text": "  **Прошли** дроби\r\n"})
+            assert saved["text"] == "**Прошли** дроби" and saved["updated_at"]
+            assert request("GET", f"/student/lessons/{lid}", student)["summary"] == "**Прошли** дроби"
+            assert request("GET", f"/student/lessons/{lid}", stranger)["summary"] == "**Прошли** дроби"
+            assert request("GET", f"/roadmap/tutors/{tid}", student)["cards"][-1]["lesson"]["summary"] == "**Прошли** дроби"
+            assert request("PUT", f"/roadmap/lessons/{lid}/summary", tutor, {"text": " "})["text"] is None
+            assert request("GET", f"/tutor/lessons/{lid}", tutor)["summary"] is None
+
+            # Домашнее задание: пометка и срок у репетитора, отметка «выполнил» у ученика.
+            assert card["homework"] is None and request("GET", "/roadmap/homework", student)["items"] == []
+            hw = request("PATCH", f"/roadmap/cards/{manual['id']}", tutor, {"is_homework": True, "due_date": "2030-01-15"})
+            assert hw["homework"] == {"due_date": "2030-01-15", "done_at": None, "note": None}
+            nodue = request("POST", f"/roadmap/students/{sid}/cards", tutor,
+                            {"text": "Без срока", "is_homework": True}, status=201)
+            assert nodue["homework"]["due_date"] is None
+            listed = request("GET", "/roadmap/homework", student)["items"]
+            assert [i["card"]["id"] for i in listed] == [manual["id"], nodue["id"]]
+            assert listed[0]["tutor"]["user_id"] == tid and listed[0]["linked"] is True
+            bad = client.put(f"/api/v1/roadmap/cards/{card['id']}/done", json={},
+                             headers={"Authorization": "Bearer " + student["access_token"]})
+            assert bad.status_code in (400, 422)  # не задание
+            request("PUT", f"/roadmap/cards/{manual['id']}/done", stranger, {}, status=404)
+            request("PUT", f"/roadmap/cards/{manual['id']}/done", tutor, {}, status=403)
+            done = request("PUT", f"/roadmap/cards/{manual['id']}/done", student, {"note": "  решил все  "})
+            assert done["homework"]["done_at"] and done["homework"]["note"] == "решил все"
+            assert done["lane"] == "inbox"  # дорожки двигает только репетитор
+            notes = request("GET", "/notifications", tutor)["notifications"]
+            assert sum(n.get("type") == "homework_done" for n in notes) == 1
+            listed = request("GET", "/roadmap/homework", student)["items"]
+            assert [i["card"]["id"] for i in listed] == [nodue["id"], manual["id"]]  # выполненные — в конце
+            undone = request("DELETE", f"/roadmap/cards/{manual['id']}/done", student)
+            assert undone["homework"]["done_at"] is None and undone["homework"]["note"] is None
+            request("PUT", f"/roadmap/cards/{manual['id']}/done", student, {})
+            notes = request("GET", "/notifications", tutor)["notifications"]
+            assert sum(n.get("type") == "homework_done" for n in notes) == 2  # новая сдача после снятия отметки
+            # Репетитор возвращает на доработку, убирает срок, затем снимает пометку ДЗ.
+            back = request("PATCH", f"/roadmap/cards/{manual['id']}", tutor, {"reset_done": True, "due_date": ""})
+            assert back["homework"] == {"due_date": None, "done_at": None, "note": None}
+            request("PATCH", f"/roadmap/cards/{manual['id']}", tutor, {"due_date": "2030-02-30"}, status=422)
+            plain = request("PATCH", f"/roadmap/cards/{manual['id']}", tutor, {"is_homework": False})
+            assert plain["homework"] is None
+            assert [i["card"]["id"] for i in request("GET", "/roadmap/homework", student)["items"]] == [nodue["id"]]
         finally:
             for account in reversed(created):
                 client.post("/api/v1/users/me/delete", headers={"Authorization": "Bearer " + account["access_token"]},

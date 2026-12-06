@@ -86,3 +86,32 @@ export function connectorPath(a, b, midY = (a.y + b.y) / 2, radius = 10) {
     `V${b.y}`,
   ].join('')
 }
+
+// Состояние домашнего задания на дату todayIso (YYYY-MM-DD, пояс пользователя):
+// done — ученик отметил; overdue — срок прошёл; today — срок сегодня; due — срок впереди; open — без срока.
+export function homeworkState(homework, todayIso) {
+  if (!homework) return ''
+  if (homework.done_at) return 'done'
+  const due = homework.due_date
+  if (!due) return 'open'
+  const today = String(todayIso || '').slice(0, 10)
+  if (due < today) return 'overdue'
+  return due === today ? 'today' : 'due'
+}
+
+// «до 15 янв» — срок задания (дата без времени).
+export function homeworkDueText(dueIso) {
+  const m = PARTS.exec(String(dueIso || ''))
+  return m ? `до ${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : ''
+}
+
+// Заголовок задания в списке: первая содержательная строка текста, иначе тест или урок.
+export function homeworkTitle(card) {
+  const line = String(card?.text || '').split('\n')
+    .map((s) => s.replace(/^[#>*\-\s\d.]+/, '').replace(/[*_`]/g, '').trim())
+    .find(Boolean)
+  if (line) return line.length > 90 ? `${line.slice(0, 89)}…` : line
+  if (card?.quiz) return `Тест «${card.quiz.title}»`
+  if (card?.lesson) return `Задание к уроку ${roadmapLessonTime(card.lesson.start_time)}`
+  return 'Домашнее задание'
+}

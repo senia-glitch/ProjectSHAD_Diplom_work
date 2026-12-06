@@ -63,7 +63,7 @@ function mapNote(note, offset) {
 export function lessonToUser(lesson, offset = currentOffset()) {
   if (!lesson || typeof lesson !== 'object') return lesson
   const out = { ...lesson }
-  for (const key of ['start_time', 'end_time', 'cancel_deadline']) {
+  for (const key of ['start_time', 'end_time', 'cancel_deadline', 'summary_updated_at']) {
     if (out[key]) out[key] = toUserTime(out[key], offset)
   }
   if (out.status_note) out.status_note = mapNote(out.status_note, offset)

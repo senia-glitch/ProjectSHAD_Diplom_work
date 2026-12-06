@@ -9,6 +9,9 @@
           <router-link v-if="fullLink" :to="fullLink" class="ibtn bordered" data-tip="На всю страницу" aria-label="Открыть карту на всю страницу">
             <UiIcon name="open" />
           </router-link>
+          <button v-if="editable" type="button" class="btn ghost small" @click="openNew('planned', true)">
+            <UiIcon name="pin" /> Задание
+          </button>
           <button v-if="editable" type="button" class="btn primary small" @click="openNew('inbox')">
             <UiIcon name="plus" /> Карточка
           </button>
@@ -111,7 +114,13 @@
       </div>
     </template>
 
-    <CardEditor ref="editorRef" :student-user-id="mode === 'tutor' ? partnerId : null" :editable="editable" :role="mode" />
+    <CardEditor
+      ref="editorRef"
+      :student-user-id="mode === 'tutor' ? partnerId : null"
+      :editable="editable"
+      :role="mode"
+      :can-mark="canMark"
+    />
   </section>
 </template>
 
@@ -123,6 +132,7 @@
 // слева, узлы — точки на рельсах, карточки — справа во всю ширину.
 // mode="tutor" — карта ученика partnerId (правка, пока связь действует); mode="student" — карта у репетитора partnerId.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { UiIcon } from '../../components/index.js'
 import RoadmapCard from './RoadmapCard.vue'
 import CardEditor from './CardEditor.vue'
@@ -139,6 +149,8 @@ const props = defineProps({
 
 const COMPACT_WIDTH = 880
 const store = useRoadmapStore()
+const route = useRoute()
+const router = useRouter()
 const error = ref('')
 const moveError = ref('')
 const rootRef = ref(null)
@@ -166,6 +178,9 @@ const note = computed(() => {
     ? 'Карточки уроков появляются сами. Переносите карточки значками на карточке.'
     : 'Карточки уроков появляются сами. Переносите карточки значками или перетаскиванием.'
 })
+// Ученик отмечает ДЗ, пока связь с репетитором действует.
+const canMark = computed(() => props.mode === 'student'
+  && !!store.partners.find((p) => p.tutor.user_id === props.partnerId)?.linked)
 const laneColor = (lane) => (ROADMAP_LANES.find((l) => l.value === lane) || ROADMAP_LANES[0]).color
 
 async function load() {
@@ -178,9 +193,19 @@ async function load() {
   }
 }
 
-function openNew(lane) {
-  editorRef.value?.open(null, lane)
+function openNew(lane, homework = false) {
+  editorRef.value?.open(null, lane, { homework })
 }
+
+// ?card=<id> (переход из списка заданий) — открыть эту карточку, когда карта загрузится.
+watch([map, () => route.query.card], ([current, wanted]) => {
+  const id = Number(wanted)
+  if (!current || !id) return
+  const card = current.cards.find((c) => c.id === id)
+  const { card: _drop, ...query } = route.query
+  router.replace({ query })
+  if (card) nextTick(() => editorRef.value?.open(card))
+}, { immediate: true })
 function openCard(card) {
   if (dragId.value !== null) return
   editorRef.value?.open(card)

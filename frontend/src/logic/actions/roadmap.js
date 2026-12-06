@@ -1,7 +1,8 @@
-// Дорожная карта ученика: просмотр, карточки, перенос по дорожкам и цепочке.
+// Дорожная карта ученика: просмотр, карточки, перенос по дорожкам и цепочке, домашние задания, итог урока.
 import {
-  deleteRoadmapCard, fetchRoadmapOptions, fetchRoadmapPartners, fetchStudentRoadmap, fetchTutorRoadmap,
-  patchRoadmapCard, postRoadmapCard, putRoadmapOrder,
+  deleteHomeworkDone, deleteRoadmapCard, fetchRoadmapOptions, fetchRoadmapPartners, fetchStudentHomework,
+  fetchStudentRoadmap, fetchTutorRoadmap, patchRoadmapCard, postRoadmapCard, putHomeworkDone, putLessonSummary,
+  putRoadmapOrder,
 } from '../api/index.js'
 import { useRoadmapStore } from '../store/index.js'
 import { planMove } from '../utils/roadmap.js'
@@ -79,3 +80,27 @@ export async function moveRoadmapCard(studentUserId, cardId, target) {
     throw error
   }
 }
+
+// ---------- домашние задания ученика ----------
+
+export async function loadStudentHomework() {
+  const items = await fetchStudentHomework()
+  useRoadmapStore().homework = items
+  return items
+}
+
+export const markHomeworkDone = explained(async (cardId, note) => {
+  const card = await putHomeworkDone(cardId, note)
+  useRoadmapStore().putCard(card)
+  return card
+})
+
+export async function unmarkHomeworkDone(cardId) {
+  const card = await deleteHomeworkDone(cardId)
+  useRoadmapStore().putCard(card)
+  return card
+}
+
+// ---------- итог урока ----------
+
+export const saveLessonSummary = explained((lessonId, text) => putLessonSummary(lessonId, text))

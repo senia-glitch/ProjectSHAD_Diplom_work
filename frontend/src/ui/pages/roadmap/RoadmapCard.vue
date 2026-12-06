@@ -19,10 +19,15 @@
       </div>
     </header>
 
-    <ul v-if="card.lesson || card.quiz" class="rm-facts">
+    <ul v-if="card.lesson || card.quiz || card.homework" class="rm-facts">
+      <li v-if="card.homework" class="rm-fact-hw">
+        <UiIcon name="pin" />
+        <span class="rm-fact-text">{{ dueText ? `Задание ${dueText}` : 'Домашнее задание' }}</span>
+        <span class="pill" :class="`pill-${hwPill.pill}`">{{ hwPill.label }}</span>
+      </li>
       <li v-if="card.lesson">
         <UiIcon name="calendar" />
-        <span class="rm-fact-text">Урок {{ lessonTime }}</span>
+        <span class="rm-fact-text">Урок {{ lessonTime }}<span v-if="card.lesson.summary" class="rm-has-summary" title="Есть итог урока"> · итог</span></span>
         <span class="pill" :class="`pill-${lessonPill.pill}`">{{ lessonPill.label }}</span>
       </li>
       <li v-if="card.quiz">
@@ -34,7 +39,7 @@
     </ul>
 
     <div v-if="card.text" class="rm-text"><MarkdownView :source="card.text" clamp /></div>
-    <p v-else-if="!card.lesson && !card.quiz" class="rm-empty">Пустая карточка — нажмите, чтобы заполнить</p>
+    <p v-else-if="!card.lesson && !card.quiz && !card.homework" class="rm-empty">Пустая карточка — нажмите, чтобы заполнить</p>
   </article>
 </template>
 
@@ -44,8 +49,10 @@
 import { computed } from 'vue'
 import { UiIcon } from '../../components/index.js'
 import MarkdownView from '../../components/MarkdownView.vue'
-import { ROADMAP_LANES, ROADMAP_LESSON_PILLS } from '../../../logic/constants/index.js'
-import { neighbourLane, quizScoreText, roadmapDate, roadmapLessonState, roadmapLessonTime } from '../../../logic/utils/index.js'
+import { HOMEWORK_PILLS, ROADMAP_LANES, ROADMAP_LESSON_PILLS } from '../../../logic/constants/index.js'
+import {
+  homeworkDueText, homeworkState, neighbourLane, quizScoreText, roadmapDate, roadmapLessonState, roadmapLessonTime, userNowIso,
+} from '../../../logic/utils/index.js'
 
 const props = defineProps({
   card: { type: Object, required: true },
@@ -63,6 +70,8 @@ const canLeft = computed(() => !!neighbourLane(props.card.lane, -1))
 const canRight = computed(() => !!neighbourLane(props.card.lane, 1))
 const lessonTime = computed(() => roadmapLessonTime(props.card.lesson?.start_time))
 const lessonPill = computed(() => ROADMAP_LESSON_PILLS[roadmapLessonState(props.card.lesson)] || { pill: 'gray', label: props.card.lesson?.status || '' })
+const hwPill = computed(() => HOMEWORK_PILLS[homeworkState(props.card.homework, userNowIso())] || HOMEWORK_PILLS.open)
+const dueText = computed(() => homeworkDueText(props.card.homework?.due_date))
 const scoreText = computed(() => quizScoreText(props.card.quiz?.last_result))
 
 function onDragStart(event) {
@@ -114,6 +123,8 @@ function onDragStart(event) {
 .rm-facts :deep(.ui-icon) { width: 15px; height: 15px; color: var(--muted); }
 .rm-fact-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rm-facts .pill { grid-column: 2; justify-self: start; }
+.rm-fact-hw :deep(.ui-icon) { color: var(--accent); }
+.rm-has-summary { color: var(--muted); }
 
 .rm-text { min-width: 0; }
 .rm-text :deep(.prose) { font-size: 13px; line-height: 1.5; max-width: none; color: var(--text); }

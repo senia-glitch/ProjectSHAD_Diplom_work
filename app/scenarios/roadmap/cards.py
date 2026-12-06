@@ -10,12 +10,16 @@ Markdown-текст, дату создания и, по желанию, урок
 ученик записан на групповой урок), карта получает карточку этого урока один раз:
 отметка roadmap_lesson_marks не даёт восстановить удалённую карточку.
 
-Ученик видит карту каждого своего репетитора, но ничего не меняет. Пока связь
+Карточка может быть домашним заданием: срок сдачи и отметка ученика «выполнил»
+с коротким комментарием — единственное, что ученик меняет на карте. К карточке
+урока показывается итог урока (lesson_summaries, пишет репетитор на странице урока).
+
+Ученик видит карту каждого своего репетитора, но меняет только отметки ДЗ. Пока связь
 действует (configurations.status = ACTIVE), репетитор может править карту; после
 её удаления карта с карточками остаётся доступной обоим только для чтения.
 """
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from core import BaseScenario, ConflictError, NotFoundError, ValidationError, register_scenario
 from pydantic import BaseModel, Field, field_validator
@@ -24,12 +28,15 @@ from app.core.exceptions import ForbiddenError
 from app.utils.clock import to_utc_naive, utc_now
 from app.utils.json_codec import parse_value
 from app.utils.lessons import resolve_lesson_status
+from app.utils.notifications import notify_user
 from app.utils.participants import cancellation_of
 
 log = logging.getLogger('app.roadmap')
 
 LANES = ('inbox', 'planned', 'progress', 'done')
 TEXT_MAX = 20000
+NOTE_MAX = 2000
+DUE_PATTERN = r'^(\d{4}-\d{2}-\d{2})?$'
 MAX_CARDS = 500
 OPTIONS_LIMIT = 200
 # Заявка (PENDING) ещё не урок, отклонённая заявка (REJECTED) не состоялась: карточек не дают.
@@ -67,6 +74,8 @@ class CardCreateDTO(TutorPairDTO):
     text: str = Field(default='', max_length=TEXT_MAX)
     lesson_id: int | None = Field(default=None, gt=0)
     quiz_id: int | None = Field(default=None, gt=0)
+    is_homework: bool = False
+    due_date: date | None = None
 
     @field_validator('text')
     @classmethod
@@ -75,23 +84,43 @@ class CardCreateDTO(TutorPairDTO):
 
 
 class CardUpdateDTO(BaseModel):
-    """Поля None не меняются; lesson_id/quiz_id = 0 — открепить урок/тест."""
+    """Поля None не меняются; lesson_id/quiz_id = 0 — открепить урок/тест;
+    due_date = '' — убрать срок; reset_done — снять отметку ученика (вернуть на доработку)."""
     me_id: int = Field(gt=0)
     card_id: int = Field(gt=0)
     lane: str | None = Field(default=None, pattern='^(inbox|planned|progress|done)$')
     text: str | None = Field(default=None, max_length=TEXT_MAX)
     lesson_id: int | None = Field(default=None, ge=0)
     quiz_id: int | None = Field(default=None, ge=0)
+    is_homework: bool | None = None
+    due_date: str | None = Field(default=None, pattern=DUE_PATTERN)
+    reset_done: bool = False
 
     @field_validator('text')
     @classmethod
     def clean_text(cls, value):
         return _clean_text(value)
 
+    @field_validator('due_date')
+    @classmethod
+    def valid_due(cls, value):
+        if value:
+            date.fromisoformat(value)
+        return value
+
 
 class CardDTO(BaseModel):
     me_id: int = Field(gt=0)
     card_id: int = Field(gt=0)
+
+
+class DoneDTO(CardDTO):
+    note: str = Field(default='', max_length=NOTE_MAX)
+
+    @field_validator('note')
+    @classmethod
+    def clean_note(cls, value):
+        return _clean_text(value)
 
 
 class ReorderDTO(TutorPairDTO):
@@ -106,6 +135,8 @@ class CardLesson(BaseModel):
     is_group: bool = False
     # Запись ученика на урок отменена (сам урок мог состояться у других участников).
     cancelled_for_student: bool = False
+    # Итог урока (Markdown), если репетитор его написал.
+    summary: str | None = None
 
 
 class QuizResult(BaseModel):
@@ -125,6 +156,12 @@ class CardQuiz(BaseModel):
     last_result: QuizResult | None = None
 
 
+class Homework(BaseModel):
+    due_date: date | None = None
+    done_at: datetime | None = None
+    note: str | None = None
+
+
 class Card(BaseModel):
     id: int
     lane: str
@@ -134,6 +171,8 @@ class Card(BaseModel):
     updated_at: datetime
     lesson: CardLesson | None = None
     quiz: CardQuiz | None = None
+    # Не None — карточка является домашним заданием.
+    homework: Homework | None = None
 
 
 class Person(BaseModel):
@@ -175,6 +214,16 @@ class QuizOption(BaseModel):
 class RoadmapOptions(BaseModel):
     lessons: list[LessonOption]
     quizzes: list[QuizOption]
+
+
+class HomeworkItem(BaseModel):
+    tutor: Person
+    linked: bool
+    card: Card
+
+
+class HomeworkList(BaseModel):
+    items: list[HomeworkItem]
 
 
 class Deleted(BaseModel):
@@ -265,19 +314,29 @@ def _lesson_status(row: dict, now: datetime) -> str:
     return resolve_lesson_status(current, _dt(row['start_time']), _dt(row['end_time']), now) or current
 
 
+CARDS_SQL = (
+    'SELECT c.*, l.start_time, l.end_time, l.status AS lesson_status, l.is_group, '
+    'lp.participant_settings, q.title AS quiz_title, ls.text AS lesson_summary, '
+    '(qa.id IS NOT NULL) AS quiz_open '
+    'FROM roadmap_cards c '
+    'LEFT JOIN lessons l ON l.id = c.lesson_id '
+    'LEFT JOIN lesson_summaries ls ON ls.lesson_id = c.lesson_id '
+    'LEFT JOIN students s ON s.user_id = c.student_user_id '
+    'LEFT JOIN lesson_participants lp ON lp.lesson_id = c.lesson_id AND lp.student_id = s.id '
+    'LEFT JOIN quizzes q ON q.id = c.quiz_id '
+    'LEFT JOIN quiz_access qa ON qa.quiz_id = c.quiz_id AND qa.student_id = c.student_user_id '
+)
+
+
 async def _cards(db, tutor_uid: int, student_uid: int) -> list[Card]:
     rows = await db.query(
-        'SELECT c.*, l.start_time, l.end_time, l.status AS lesson_status, l.is_group, '
-        'lp.participant_settings, q.title AS quiz_title, '
-        '(qa.id IS NOT NULL) AS quiz_open '
-        'FROM roadmap_cards c '
-        'LEFT JOIN lessons l ON l.id = c.lesson_id '
-        'LEFT JOIN students s ON s.user_id = c.student_user_id '
-        'LEFT JOIN lesson_participants lp ON lp.lesson_id = c.lesson_id AND lp.student_id = s.id '
-        'LEFT JOIN quizzes q ON q.id = c.quiz_id '
-        'LEFT JOIN quiz_access qa ON qa.quiz_id = c.quiz_id AND qa.student_id = c.student_user_id '
-        'WHERE c.tutor_user_id = :t AND c.student_user_id = :s ORDER BY c.position, c.id',
+        CARDS_SQL + 'WHERE c.tutor_user_id = :t AND c.student_user_id = :s ORDER BY c.position, c.id',
         {'t': tutor_uid, 's': student_uid})
+    return await _build_cards(db, rows, student_uid)
+
+
+async def _build_cards(db, rows: list[dict], student_uid: int) -> list[Card]:
+    """Строки CARDS_SQL одного ученика → карточки с уроком, итогом, тестом и ДЗ."""
     quiz_ids = sorted({r['quiz_id'] for r in rows if r.get('quiz_id')})
     attempts = {}
     if quiz_ids:
@@ -295,7 +354,8 @@ async def _cards(db, tutor_uid: int, student_uid: int) -> list[Card]:
             lesson = CardLesson(
                 id=r['lesson_id'], start_time=r['start_time'], end_time=r['end_time'],
                 status=_lesson_status(r, now), is_group=bool(r.get('is_group')),
-                cancelled_for_student=cancellation_of(settings) is not None)
+                cancelled_for_student=cancellation_of(settings) is not None,
+                summary=r.get('lesson_summary') or None)
         quiz = None
         if r.get('quiz_id') and r.get('quiz_title') is not None:
             a = attempts.get(r['quiz_id'])
@@ -307,8 +367,12 @@ async def _cards(db, tutor_uid: int, student_uid: int) -> list[Card]:
                     reviewed=a.get('reviewed_at') is not None, submitted_at=a['submitted_at'])
             quiz = CardQuiz(id=r['quiz_id'], title=r['quiz_title'], available=bool(r.get('quiz_open')),
                             last_result=result)
+        homework = None
+        if r.get('is_homework'):
+            homework = Homework(due_date=r.get('due_date'), done_at=r.get('done_at'), note=r.get('done_note') or None)
         cards.append(Card(id=r['id'], lane=r['lane'], position=r['position'], text=r['text'] or '',
-                          created_at=r['created_at'], updated_at=r['updated_at'], lesson=lesson, quiz=quiz))
+                          created_at=r['created_at'], updated_at=r['updated_at'], lesson=lesson, quiz=quiz,
+                          homework=homework))
     return cards
 
 
@@ -437,12 +501,13 @@ class CreateCard(BaseScenario):
         now = _now()
         rows = await self._db.query(
             'INSERT INTO roadmap_cards (tutor_user_id, student_user_id, lane, position, text, lesson_id, quiz_id, '
-            'created_at, updated_at) '
-            'SELECT :t, :s, :lane, COALESCE(MAX(position), 0) + 1, :text, :lesson, :quiz, :now, :now '
+            'is_homework, due_date, created_at, updated_at) '
+            'SELECT :t, :s, :lane, COALESCE(MAX(position), 0) + 1, :text, :lesson, :quiz, :hw, :due, :now, :now '
             'FROM roadmap_cards WHERE tutor_user_id = :t AND student_user_id = :s '
             'HAVING count(*) < :cap RETURNING id',
             {'t': dto.me_id, 's': dto.student_user_id, 'lane': dto.lane, 'text': dto.text,
-             'lesson': dto.lesson_id, 'quiz': dto.quiz_id, 'now': now, 'cap': MAX_CARDS}, channel='write')
+             'lesson': dto.lesson_id, 'quiz': dto.quiz_id, 'hw': dto.is_homework,
+             'due': dto.due_date if dto.is_homework else None, 'now': now, 'cap': MAX_CARDS}, channel='write')
         if not rows:
             raise ValidationError(f'На карте не может быть больше {MAX_CARDS} карточек')
         return await _card(self._db, dto.me_id, dto.student_user_id, rows[0]['id'])
@@ -468,6 +533,17 @@ class UpdateCard(BaseScenario):
             if dto.quiz_id:
                 await _check_quiz(self._db, dto.me_id, dto.quiz_id)
             changes['quiz_id'] = dto.quiz_id or None
+        homework = card.get('is_homework') if dto.is_homework is None else dto.is_homework
+        if dto.is_homework is not None:
+            changes['is_homework'] = dto.is_homework
+        if not homework and card.get('is_homework'):
+            # Карточка перестала быть заданием: срок и отметка ученика больше не нужны.
+            changes.update(due_date=None, done_at=None, done_note=None)
+        elif homework:
+            if dto.due_date is not None:
+                changes['due_date'] = date.fromisoformat(dto.due_date) if dto.due_date else None
+            if dto.reset_done:
+                changes.update(done_at=None, done_note=None)
         if changes:
             changes['updated_at'] = _now()
             sets = ', '.join(f'{k} = :{k}' for k in changes)
@@ -511,3 +587,73 @@ class Reorder(BaseScenario):
             'WITH ORDINALITY AS o(id, ord) WHERE c.id = o.id AND c.tutor_user_id = :t AND c.student_user_id = :s '
             'RETURNING c.id', {'ids': dto.card_ids, 't': dto.me_id, 's': dto.student_user_id}, channel='write')
         return Reordered(card_ids=dto.card_ids)
+
+
+# ---------- домашние задания: отметка ученика и список ----------
+
+async def _student_homework_card(db, me_id: int, card_id: int) -> dict:
+    rows = await db.query('SELECT * FROM roadmap_cards WHERE id = :id AND student_user_id = :s',
+                          {'id': card_id, 's': me_id})
+    if not rows:
+        raise NotFoundError('Карточка не найдена')
+    card = rows[0]
+    if not card.get('is_homework'):
+        raise ValidationError('Эта карточка не домашнее задание')
+    if await _link_status(db, card['tutor_user_id'], me_id) != 'ACTIVE':
+        raise ForbiddenError('Связи с репетитором нет — отметки недоступны')
+    return card
+
+
+@register_scenario('roadmap.homework_done', dto=DoneDTO, response=Card)
+class HomeworkDone(BaseScenario):
+    """Ученик отмечает задание выполненным (повтор обновляет комментарий); репетитор получает уведомление."""
+    async def execute(self, dto):
+        card = await _student_homework_card(self._db, dto.me_id, dto.card_id)
+        first = card.get('done_at') is None
+        rows = await self._db.query(
+            'UPDATE roadmap_cards SET done_at = COALESCE(done_at, :now), done_note = :note '
+            'WHERE id = :id AND student_user_id = :s AND is_homework RETURNING id',
+            {'now': _now(), 'note': dto.note or None, 'id': dto.card_id, 's': dto.me_id}, channel='write')
+        if not rows:
+            raise NotFoundError('Карточка не найдена')
+        if first:
+            student = await _person(self._db, dto.me_id)
+            await notify_user(self._db, card['tutor_user_id'], 'homework_done',
+                              f'{student.name} отметил(а) домашнее задание выполненным')
+        return await _card(self._db, card['tutor_user_id'], dto.me_id, dto.card_id)
+
+
+@register_scenario('roadmap.homework_undo', dto=CardDTO, response=Card)
+class HomeworkUndo(BaseScenario):
+    """Ученик снимает свою отметку «выполнил»."""
+    async def execute(self, dto):
+        card = await _student_homework_card(self._db, dto.me_id, dto.card_id)
+        await self._db.query(
+            'UPDATE roadmap_cards SET done_at = NULL, done_note = NULL '
+            'WHERE id = :id AND student_user_id = :s RETURNING id',
+            {'id': dto.card_id, 's': dto.me_id}, channel='write')
+        return await _card(self._db, card['tutor_user_id'], dto.me_id, dto.card_id)
+
+
+@register_scenario('roadmap.student_homework', dto=MeDTO, response=HomeworkList)
+class StudentHomework(BaseScenario):
+    """Задания ученика у всех репетиторов: невыполненные по сроку (без срока — в конце), затем выполненные."""
+    async def execute(self, dto):
+        rows = await self._db.query(
+            CARDS_SQL + 'WHERE c.student_user_id = :s AND c.is_homework '
+            'ORDER BY (c.done_at IS NOT NULL), c.due_date NULLS LAST, c.created_at, c.id LIMIT :lim',
+            {'s': dto.me_id, 'lim': MAX_CARDS})
+        if not rows:
+            return HomeworkList(items=[])
+        cards = {c.id: c for c in await _build_cards(self._db, rows, dto.me_id)}
+        tutor_ids = sorted({r['tutor_user_id'] for r in rows})
+        users = await self._db.query('SELECT id, full_name, avatar_url FROM users WHERE id = ANY(:ids)',
+                                     {'ids': tutor_ids})
+        people = {u['id']: Person(user_id=u['id'], name=u['full_name'], avatar=u.get('avatar_url')) for u in users}
+        links = await self._db.query(
+            'SELECT t.user_id AS tutor_uid, c.status FROM configurations c JOIN tutors t ON t.id = c.tutor_id '
+            'JOIN students s ON s.id = c.student_id WHERE s.user_id = :me', {'me': dto.me_id})
+        linked = {r['tutor_uid'] for r in links if (r['status'] or 'ACTIVE') == 'ACTIVE'}
+        return HomeworkList(items=[
+            HomeworkItem(tutor=people[r['tutor_user_id']], linked=r['tutor_user_id'] in linked, card=cards[r['id']])
+            for r in rows if r['tutor_user_id'] in people])

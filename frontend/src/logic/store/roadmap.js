@@ -7,6 +7,7 @@ export const useRoadmapStore = defineStore('roadmap', {
     map: null, // { tutor, student, can_edit, cards }
     options: null, // { lessons, quizzes }
     partners: [],
+    homework: null, // [{ tutor, linked, card }] — задания ученика у всех репетиторов
   }),
   actions: {
     setMap(key, map) {
@@ -14,6 +15,10 @@ export const useRoadmapStore = defineStore('roadmap', {
       this.map = map
     },
     putCard(card) {
+      if (this.homework) {
+        const h = this.homework.findIndex((i) => i.card.id === card.id)
+        if (h >= 0) this.homework.splice(h, 1, { ...this.homework[h], card })
+      }
       if (!this.map) return
       const i = this.map.cards.findIndex((c) => c.id === card.id)
       if (i >= 0) this.map.cards.splice(i, 1, card)

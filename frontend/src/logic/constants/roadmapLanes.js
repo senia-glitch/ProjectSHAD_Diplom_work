@@ -20,3 +20,14 @@ export const ROADMAP_LESSON_PILLS = {
   SYSTEM_FINISHED: { pill: 'gray', label: 'закрыт системой' },
   STUDENT_CANCELLED: { pill: 'red', label: 'запись отменена' },
 }
+
+export const HOMEWORK_NOTE_MAX = 2000
+
+// Плашка состояния домашнего задания.
+export const HOMEWORK_PILLS = {
+  done: { pill: 'green', label: 'выполнено' },
+  overdue: { pill: 'red', label: 'просрочено' },
+  today: { pill: 'amber', label: 'сдать сегодня' },
+  due: { pill: 'violet', label: 'задано' },
+  open: { pill: 'violet', label: 'задано' },
+}

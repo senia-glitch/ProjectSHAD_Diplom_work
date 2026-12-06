@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { laneIndex, neighbourLane, planMove, quizScoreText, reorderIds } from './roadmap.js'
+import {
+  homeworkDueText, homeworkState, homeworkTitle, laneIndex, neighbourLane, planMove, quizScoreText, reorderIds,
+} from './roadmap.js'
 
 describe('roadmap utils', () => {
   it('maps lanes to columns', () => {
@@ -53,5 +55,25 @@ describe('roadmap formatting and connectors', async () => {
     expect(connectorPath({ x: 100, y: 0 }, { x: 0, y: 40 }, 20, 10)).toBe('M100 0V10Q100 20 90 20H10Q0 20 0 30V40')
     // Узкий зазор: радиус не больше половины расстояния.
     expect(connectorPath({ x: 0, y: 0 }, { x: 6, y: 40 }, 20, 10)).toBe('M0 0V17Q0 20 3 20H3Q6 20 6 23V40')
+  })
+})
+
+describe('homework', () => {
+  it('derives the state from the due date and the student mark', () => {
+    expect(homeworkState(null, '2026-12-06')).toBe('')
+    expect(homeworkState({ due_date: null, done_at: null }, '2026-12-06')).toBe('open')
+    expect(homeworkState({ due_date: '2026-12-05', done_at: null }, '2026-12-06T10:00:00')).toBe('overdue')
+    expect(homeworkState({ due_date: '2026-12-06', done_at: null }, '2026-12-06')).toBe('today')
+    expect(homeworkState({ due_date: '2026-12-09', done_at: null }, '2026-12-06')).toBe('due')
+    expect(homeworkState({ due_date: '2026-12-01', done_at: '2026-12-02T10:00:00' }, '2026-12-06')).toBe('done')
+  })
+
+  it('formats the due date and the title', () => {
+    expect(homeworkDueText('2027-01-15')).toBe('до 15 янв')
+    expect(homeworkDueText('')).toBe('')
+    expect(homeworkTitle({ text: '## Дроби: **сложение**\n- 5 задач' })).toBe('Дроби: сложение')
+    expect(homeworkTitle({ text: '', quiz: { title: 'Проценты' } })).toBe('Тест «Проценты»')
+    expect(homeworkTitle({ text: ' ', lesson: { start_time: '2026-12-09T06:00:00' } })).toBe('Задание к уроку 9 дек, 06:00')
+    expect(homeworkTitle({})).toBe('Домашнее задание')
   })
 })

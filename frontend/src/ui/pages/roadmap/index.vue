@@ -6,13 +6,14 @@
         <h1>{{ title }}</h1>
         <p class="lead">
           {{ role === 'tutor'
-            ? 'Путь ученика по шагам: уроки, тесты и заметки на дорожках от «Входящих» до «Пройдено».'
-            : 'Ваш путь у репетитора по шагам: уроки, тесты и заметки на дорожках от «Входящих» до «Пройдено».' }}
+            ? 'Путь ученика по шагам: уроки, задания, тесты и заметки на дорожках от «Входящих» до «Пройдено».'
+            : 'Ваш путь у репетитора по шагам: уроки, задания, тесты и заметки на дорожках от «Входящих» до «Пройдено».' }}
         </p>
       </div>
 
-      <!-- Ученик: выбор репетитора, если их несколько -->
+      <!-- Ученик: задания у всех репетиторов и выбор репетитора, если их несколько -->
       <template v-if="role === 'student'">
+        <HomeworkList />
         <div v-if="partnersError" class="notice error" role="alert">{{ partnersError }}</div>
         <div v-else-if="!partnersLoaded" class="skeleton" aria-hidden="true"></div>
         <div v-else-if="!partners.length" class="empty"><p class="muted">Карта появится, когда вы свяжетесь с репетитором.</p></div>
@@ -47,6 +48,7 @@ import { useLogout, useUser } from '../../composables/index.js'
 import { loadRoadmapPartners } from '../../../logic/actions/index.js'
 import { useRoadmapStore } from '../../../logic/store/index.js'
 import RoadmapBoard from './RoadmapBoard.vue'
+import HomeworkList from './HomeworkList.vue'
 
 const route = useRoute()
 const router = useRouter()

@@ -30,6 +30,7 @@ from app.utils.lessons import (
 )
 from app.scenarios.student.availability import free_windows
 from app.scenarios.roadmap.cards import issue_lesson_cards
+from app.scenarios.roadmap.summary import lesson_summary
 from core.dto import BaseDTO
 
 
@@ -110,6 +111,9 @@ class StudentGetLessonResponse(BaseModel):
     # Можно ли отменить сейчас и до какого момента (наивный UTC).
     can_cancel: bool = False
     cancel_deadline: str | None = None
+    # Итог урока (Markdown), который написал репетитор.
+    summary: str | None = None
+    summary_updated_at: str | None = None
 
 
 class StudentGetTutorLessonsDTO(BaseDTO):
@@ -271,6 +275,7 @@ class StudentGetLessonScenario(BaseScenario):
                 deadline = limit.isoformat()
                 can_cancel = now <= limit
         absences = await _tutor_absences(self._db, {l["tutor_id"]})
+        summary = await lesson_summary(self._db, l["id"])
 
         return StudentGetLessonResponse(
             lesson_id=l["id"],
@@ -285,6 +290,8 @@ class StudentGetLessonScenario(BaseScenario):
             status_history=lesson_status_history(l),
             can_cancel=can_cancel,
             cancel_deadline=deadline,
+            summary=summary.text,
+            summary_updated_at=summary.updated_at.isoformat() if summary.updated_at else None,
         )
 
 

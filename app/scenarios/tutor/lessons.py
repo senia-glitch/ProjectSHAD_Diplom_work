@@ -28,6 +28,7 @@ from app.utils.lessons import (
 from app.utils.notifications import notify_participants, format_lesson_time, get_user_name
 from app.utils.lesson_view import absence_note, status_history, status_note
 from app.utils.statistics import amount_for_line
+from app.scenarios.roadmap.summary import lesson_summary
 
 from core.dto import BaseDTO
 
@@ -85,6 +86,9 @@ class TutorGetLessonResponse(BaseModel):
     status_note: dict | None = None
     absence: dict | None = None
     status_history: list[dict] = []
+    # Итог урока (Markdown) и время его последней правки.
+    summary: str | None = None
+    summary_updated_at: str | None = None
 
 
 class TutorCreateLessonDTO(BaseDTO):
@@ -262,6 +266,7 @@ class TutorGetLessonScenario(BaseScenario):
         lesson_now = {**lesson, "status": resolve_lesson_status(lesson.get("status"), start, end, now)
                       or lesson.get("status") or "SCHEDULED"}
         own_settings = await _own_settings(self._db, tutor_id)
+        summary = await lesson_summary(self._db, lesson["id"])
 
         return TutorGetLessonResponse(
             lesson_id=lesson["id"],
@@ -279,6 +284,8 @@ class TutorGetLessonScenario(BaseScenario):
             status_note=status_note(lesson_now),
             absence=absence_note(lesson, own_settings),
             status_history=status_history(lesson),
+            summary=summary.text,
+            summary_updated_at=summary.updated_at.isoformat() if summary.updated_at else None,
         )
 
 

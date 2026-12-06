@@ -76,8 +76,11 @@
 
         <LessonNotes class="notes" :note="lesson.status_note" :absence="lesson.absence" />
 
-        <div class="lesson-grid" :class="{ 'lesson-grid--solo': !isTutor && !historyCount }">
-          <div v-if="isTutor || historyCount" class="lesson-main">
+        <div class="lesson-grid" :class="{ 'lesson-grid--solo': !showMain }">
+          <div v-if="showMain" class="lesson-main">
+            <!-- ===== Итог урока: пишет репетитор, читают участники ===== -->
+            <LessonSummary v-if="showSummary" :lesson="lesson" :editable="isTutor" @saved="(s) => Object.assign(lesson, s)" />
+
             <!-- ===== Участники и оплаты (репетитор) ===== -->
             <section v-if="isTutor" class="panel">
               <div class="panel-head">
@@ -197,6 +200,7 @@ import MainLayout from '../../blocks/layout/MainLayout.vue'
 import { LessonNotes, ReasonDialog, UiIcon } from '../../components/index.js'
 import { useUser, useLogout } from '../../composables/index.js'
 import { useLessonPage } from './useLessonPage.js'
+import LessonSummary from './LessonSummary.vue'
 import { useRosterStore } from '../../../logic/store/index.js'
 import {
   tutorNameOf, lessonDateLabel, lessonTimeLabel, formatMoment, lessonStatusLabel, durationText, formatMoney,
@@ -224,6 +228,10 @@ const initials = (name) => (name || '?').trim().slice(0, 1).toUpperCase() || '?'
 const isActiveStatus = (status) => status === 'SCHEDULED' || status === 'PENDING'
 const activeStudents = computed(() => (lesson.value?.students || []).filter((s) => !s.cancelled).length)
 const historyCount = computed(() => (lesson.value?.status_history || []).length)
+// Итог: ученику — когда написан; репетитору — у состоявшегося или назначенного урока (не у заявки).
+const showSummary = computed(() => !!lesson.value?.summary
+  || (isTutor.value && !['PENDING', 'REJECTED'].includes(lesson.value?.status)))
+const showMain = computed(() => isTutor.value || historyCount.value > 0 || showSummary.value)
 const canMark = computed(() => ['SCHEDULED', 'ONGOING'].includes(lesson.value?.status || 'SCHEDULED'))
 const canEditPeople = computed(() => ['upcoming', 'soon', 'live'].includes(phase.value.kind))
 // Вход имеет смысл до урока и во время него; у прошедшего и отменённого ссылки — справочно.
