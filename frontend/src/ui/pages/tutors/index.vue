@@ -173,6 +173,7 @@ import { logError } from '../../../logic/logger/index.js'
 import { finalPrice, discountAmount, formatMoment } from '../../../logic/utils/index.js'
 import { WORK_STATUSES } from '../../../logic/constants/index.js'
 import { useRosterStore } from '../../../logic/store/index.js'
+import { askConfirm } from '../../legacy/testing/kit.js'
 
 const { role, isLoggedIn } = useUser()
 const { handleLogout } = useLogout()
@@ -260,7 +261,8 @@ async function answerLink(accept) {
 
 async function deleteConfig() {
   if (!selected.value) return
-  if (!confirm('Удалить этого репетитора?')) return
+  const ok = await askConfirm('Удалить репетитора?', 'Репетитор пропадёт из вашего списка. Чтобы снова связаться, понадобится новая заявка по личному коду.', { okText: 'Удалить', danger: true })
+  if (!ok) return
   deleteError.value = ''
   try {
     await removeStudentConfiguration(selected.value.config_id)

@@ -13,6 +13,7 @@ const EXACT = {
   'absence_from must be less than absence_to': 'Конец периода должен быть позже начала',
   'Absence period is already over': 'Этот период уже закончился',
   'Invalid username or password': 'Неверный логин или пароль',
+  'Invalid current password': 'Текущий пароль указан неверно',
   'Username or email already registered': 'Логин или почта уже зарегистрированы',
   'Username, email or personal number already registered': 'Логин, почта или личный код уже зарегистрированы',
   'Username, email or personal number already in use': 'Логин, почта или личный код уже используются',
@@ -113,6 +114,80 @@ function byStatus(status) {
   if (status === 429) return 'Слишком много запросов. Подождите немного'
   if (status >= 500) return 'Сервер временно недоступен. Попробуйте позже'
   return `Не удалось выполнить запрос (код ${status})`
+}
+
+// Ошибки проверки 422: сервер присылает список {loc, type, msg, ctx}
+// (pydantic). Показываем поле по-русски и правило, которое нарушено.
+const FIELD_LABELS = {
+  discount: 'скидка',
+  hourly_rate: 'стоимость часа',
+  booking_lead_time_hours: 'запись возможна за',
+  cancellation_lead_time_hours: 'отмена возможна за',
+  slot_step_minutes: 'шаг записи',
+  link_lead_time_minutes: 'показ ссылки за',
+  timezone_offset: 'часовой пояс',
+  display_time_from: 'время «от»',
+  display_time_to: 'время «до»',
+  absence_from: 'начало периода',
+  absence_to: 'конец периода',
+  full_name: 'ФИО',
+  email: 'почта',
+  username: 'логин',
+  password: 'пароль',
+  old_password: 'текущий пароль',
+  new_password: 'новый пароль',
+  avatar_url: 'ссылка на фото',
+  url: 'ссылка',
+  alias: 'название ссылки',
+  title: 'заголовок',
+  content: 'текст',
+  start_time: 'начало',
+  end_time: 'окончание',
+  reason: 'причина',
+  notes: 'заметка',
+}
+
+export function validationField(detail) {
+  const loc = Array.isArray(detail?.loc) ? detail.loc : []
+  for (let i = loc.length - 1; i >= 0; i--) {
+    if (typeof loc[i] === 'string' && loc[i] !== 'body' && loc[i] !== 'query') return loc[i]
+  }
+  return ''
+}
+
+function describeRule(detail) {
+  const ctx = detail?.ctx || {}
+  const msg = String(detail?.msg || '')
+  switch (detail?.type) {
+    case 'less_than_equal': return `не больше ${ctx.le}`
+    case 'less_than': return `меньше ${ctx.lt}`
+    case 'greater_than_equal': return `не меньше ${ctx.ge}`
+    case 'greater_than': return `больше ${ctx.gt}`
+    case 'string_too_short': return ctx.min_length > 1 ? `не короче ${ctx.min_length} символов` : 'заполните'
+    case 'string_too_long': return `не длиннее ${ctx.max_length} символов`
+    case 'too_long': return `не больше ${ctx.max_length} элементов`
+    case 'missing': return 'заполните'
+    case 'int_parsing':
+    case 'int_type':
+    case 'float_parsing':
+    case 'float_type': return 'введите число'
+    case 'string_pattern_mismatch': return 'недопустимые символы'
+    case 'value_error': return msg.replace(/^Value error, /, '')
+    default: return 'некорректное значение'
+  }
+}
+
+export function describeValidationErrors(details) {
+  if (!Array.isArray(details) || !details.length) return ''
+  const parts = []
+  for (const d of details.slice(0, 3)) {
+    const field = validationField(d)
+    const label = FIELD_LABELS[field] || 'поле'
+    const rule = describeRule(d)
+    const text = d?.type === 'value_error' ? translateErrorMessage(422, rule) : rule
+    parts.push(`${label} — ${text}`)
+  }
+  return `Проверьте поля: ${parts.join('; ')}`
 }
 
 export function translateErrorMessage(status, message) {

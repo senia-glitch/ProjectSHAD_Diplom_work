@@ -4,13 +4,16 @@
 // Каждый вызов обёрнут в AbortController (timeout, по умолчанию 30000 мс);
 // отмена превращается в ApiError со status 0 (сетевой сбой, не HTTP).
 // Эндпойнты аутентификации ходят с { auth: false } — без ретраев.
-import { translateErrorMessage } from './errors.js'
+import { translateErrorMessage, describeValidationErrors, validationField } from './errors.js'
 
 export class ApiError extends Error {
   constructor(status, message, payload) {
     super(message)
     this.status = status
     this.payload = payload
+    // Поля, не прошедшие серверную проверку (422), — для подсветки в форме.
+    const details = payload?.error?.details
+    this.fields = status === 422 && Array.isArray(details) ? details.map(validationField).filter(Boolean) : []
   }
 }
 
@@ -47,6 +50,10 @@ export function withQuery(path, params) {
 }
 
 function errorMessage(status, payload) {
+  if (status === 422) {
+    const text = describeValidationErrors(payload?.error?.details)
+    if (text) return text
+  }
   return translateErrorMessage(status, payload?.error?.message)
 }
 

@@ -48,10 +48,10 @@
             </label>
             <div class="frow">
               <label class="fl">С
-                <input v-model="form.absence_from" type="datetime-local" :disabled="!form.absence_status" />
+                <input v-model="form.absence_from" type="datetime-local" :disabled="!form.absence_status" :class="{ 'input-err': fieldErr.absence_from }" />
               </label>
               <label class="fl">По
-                <input v-model="form.absence_to" type="datetime-local" :disabled="!form.absence_status" />
+                <input v-model="form.absence_to" type="datetime-local" :disabled="!form.absence_status" :class="{ 'input-err': fieldErr.absence_to }" />
               </label>
             </div>
           </div>
@@ -120,10 +120,12 @@
             </div>
             <div class="frow">
               <label class="fl">Запись возможна за (часов)
-                <input v-model.number="form.booking_lead_time_hours" type="number" min="0" max="168" />
+                <input v-model.number="form.booking_lead_time_hours" type="number" min="0" max="8760" :class="{ 'input-err': fieldErr.booking_lead_time_hours }" />
+                <span v-if="fieldErr.booking_lead_time_hours" class="ferr">{{ fieldErr.booking_lead_time_hours }}</span>
               </label>
               <label class="fl">Отмена возможна за (часов)
-                <input v-model.number="form.cancellation_lead_time_hours" type="number" min="0" max="168" />
+                <input v-model.number="form.cancellation_lead_time_hours" type="number" min="0" max="8760" :class="{ 'input-err': fieldErr.cancellation_lead_time_hours }" />
+                <span v-if="fieldErr.cancellation_lead_time_hours" class="ferr">{{ fieldErr.cancellation_lead_time_hours }}</span>
               </label>
             </div>
           </div>
@@ -150,18 +152,20 @@
           <div class="frow">
             <label class="fl">Стоимость времени
               <div class="input-with-suffix">
-                <input v-model.number="form.hourly_rate" type="number" min="0" step="100" />
+                <input v-model.number="form.hourly_rate" type="number" min="0" step="100" :class="{ 'input-err': fieldErr.hourly_rate }" />
                 <span class="suffix">руб/час</span>
               </div>
+              <span v-if="fieldErr.hourly_rate" class="ferr">{{ fieldErr.hourly_rate }}</span>
             </label>
             <label class="fl">Скидка
               <div class="input-with-suffix">
-                <input v-model.number="form.discount" type="number" min="0" max="100" step="5" />
+                <input v-model.number="form.discount" type="number" min="0" max="100" step="5" :class="{ 'input-err': fieldErr.discount }" />
                 <span class="suffix">%</span>
               </div>
+              <span v-if="fieldErr.discount" class="ferr">{{ fieldErr.discount }}</span>
             </label>
           </div>
-          <div v-if="form.hourly_rate > 0 && form.discount > 0" class="final-price">
+          <div v-if="form.hourly_rate > 0 && form.discount > 0 && form.discount <= 100" class="final-price">
             <span class="final-price-label">Итого для ученика:</span>
             <span class="final-price-val">{{ finalPrice(form.hourly_rate, form.discount) }} руб/час</span>
             <span class="final-price-save">−{{ discountAmount(form.hourly_rate, form.discount) }} руб</span>
@@ -171,7 +175,7 @@
         <!-- === Save === -->
         <div class="save-bar">
           <div v-if="saveMsg" class="fmsg fmsg--ok">{{ saveMsg }}</div>
-          <div v-if="saveErr" class="fmsg fmsg--err">{{ saveErr }}</div>
+          <div v-if="saveErr" class="fmsg fmsg--err" role="alert">{{ saveErr }}</div>
           <button type="button" class="btn btn--gry" @click="handleReset" :disabled="saving">
             Сбросить
           </button>
@@ -208,7 +212,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import SettingsTour from './SettingsTour.vue'
 import { useUser, useLogout, useEscapeKey, setNavMode, navModeFromScheduleType } from '../../composables/index.js'
@@ -217,6 +221,7 @@ import { logInfo, logError } from '../../../logic/logger/index.js'
 import { TIMEZONES, WORK_STATUSES, SCHEDULE_TYPES } from '../../../logic/constants/index.js'
 import { finalPrice, discountAmount, userNowIso } from '../../../logic/utils/index.js'
 import { useRosterStore } from '../../../logic/store/index.js'
+import { askConfirm } from '../../legacy/testing/kit.js'
 
 const { role, isLoggedIn } = useUser()
 const { handleLogout } = useLogout()
@@ -308,6 +313,43 @@ function validateLinks() {
 
 const workStatus = ref('WORKING')
 const absenceErr = ref('')
+// Ошибки отдельных полей: своя проверка и ответ сервера 422 (ApiError.fields).
+const fieldErr = reactive({})
+const NUMBER_RULES = {
+  // Границы — как в серверной проверке (app/scenarios/tutor/profile.py).
+  hourly_rate: [0, Infinity, 'Стоимость не может быть отрицательной'],
+  discount: [0, 100, 'Скидка — от 0 до 100 %'],
+  booking_lead_time_hours: [0, 8760, 'От 0 до 8760 часов'],
+  cancellation_lead_time_hours: [0, 8760, 'От 0 до 8760 часов'],
+}
+
+function clearFieldErrors() {
+  for (const k of Object.keys(fieldErr)) delete fieldErr[k]
+}
+
+function validateNumbers() {
+  let ok = true
+  for (const [key, [min, max, text]] of Object.entries(NUMBER_RULES)) {
+    const v = form[key]
+    if (typeof v !== 'number' || Number.isNaN(v) || v < min || v > max) {
+      fieldErr[key] = text
+      ok = false
+    }
+  }
+  return ok
+}
+
+// Ошибка у кнопки «Сохранить» и прокрутка к первому неверному полю:
+// форма длинная, и сообщение наверху легко не заметить.
+async function showFormError(text) {
+  saveErr.value = text
+  await nextTick()
+  const bad = document.querySelector('.settings-page .input-err, .settings-page .ferr')
+  if (bad) {
+    bad.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    if (bad.tagName === 'INPUT') bad.focus({ preventScroll: true })
+  }
+}
 const workStatusLabel = computed(() => WORK_STATUSES.find((s) => s.value === workStatus.value)?.label || 'Работаю')
 
 // datetime-local хранит «YYYY-MM-DDTHH:MM» без секунд.
@@ -318,10 +360,13 @@ function absencePatch() {
   if (!form.absence_status) return { absence_status: 'NONE' }
   if (!form.absence_from || !form.absence_to) {
     absenceErr.value = 'Укажите начало и конец периода'
+    if (!form.absence_from) fieldErr.absence_from = absenceErr.value
+    if (!form.absence_to) fieldErr.absence_to = absenceErr.value
     return null
   }
   if (form.absence_from >= form.absence_to) {
     absenceErr.value = 'Конец периода должен быть позже начала'
+    fieldErr.absence_to = absenceErr.value
     return null
   }
   return { absence_status: form.absence_status, absence_from: form.absence_from, absence_to: form.absence_to }
@@ -356,9 +401,14 @@ function applyProfile(data) {
 async function handleSave() {
   saveMsg.value = ''
   saveErr.value = ''
-  if (!validateLinks()) return
+  clearFieldErrors()
+  const linksOk = validateLinks()
+  const numbersOk = validateNumbers()
   const absence = absencePatch()
-  if (!absence) return
+  if (!linksOk || !numbersOk || !absence) {
+    await showFormError(absence ? 'Исправьте отмеченные поля' : `Отпуск и болезнь: ${absenceErr.value}`)
+    return
+  }
 
   saving.value = true
   try {
@@ -384,7 +434,8 @@ async function handleSave() {
     setTimeout(() => saveMsg.value = '', 3000)
   } catch (e) {
     if (e.status) {
-      saveErr.value = e.message || 'Ошибка сохранения'
+      for (const f of e.fields || []) fieldErr[f] = fieldErr[f] || 'Недопустимое значение'
+      await showFormError(e.message || 'Ошибка сохранения')
       logError('settings', 'save:fail', { status: e.status, error: e.payload?.error })
     } else {
       saveErr.value = 'Сеть'
@@ -394,7 +445,8 @@ async function handleSave() {
 }
 
 async function handleReset() {
-  if (!confirm('Сбросить настройки к значениям по умолчанию? Ссылки, ставка и самозапись не изменятся.')) return
+  const ok = await askConfirm('Сбросить настройки?', 'Пояс, вид расписания, часы отображения и скидка вернутся к значениям по умолчанию. Ссылки, ставка и самозапись не изменятся.', { okText: 'Сбросить', danger: true })
+  if (!ok) return
   saveMsg.value = ''
   saveErr.value = ''
   saving.value = true

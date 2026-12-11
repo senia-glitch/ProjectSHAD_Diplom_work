@@ -50,7 +50,7 @@ export function usePaymentsPage({ root = false } = {}) {
         studentIds: studentId.value ? [Number(studentId.value)] : undefined,
       })
     } catch (e) {
-      error.value = e.payload?.error?.message || e.message || 'Не удалось загрузить оплаты'
+      error.value = e.message || 'Не удалось загрузить оплаты'
       logError('payments', 'reload:error', { error: e.message })
     } finally {
       loading.value = false

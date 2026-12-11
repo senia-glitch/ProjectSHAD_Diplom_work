@@ -78,6 +78,7 @@ import { useUser, useLogout } from '../../composables/index.js'
 import { loadStudentProfile, saveStudentSettings } from '../../../logic/actions/index.js'
 import { logInfo, logError } from '../../../logic/logger/index.js'
 import { TIMEZONES, SCHEDULE_TYPES, STUDENT_STATUSES } from '../../../logic/constants/index.js'
+import { askConfirm } from '../../legacy/testing/kit.js'
 
 const { role, isLoggedIn } = useUser()
 const { handleLogout } = useLogout()
@@ -140,7 +141,8 @@ async function handleSave() {
 }
 
 async function handleReset() {
-  if (!confirm('Сбросить настройки к значениям по умолчанию?')) return
+  const ok = await askConfirm('Сбросить настройки?', 'Настройки вернутся к значениям по умолчанию.', { okText: 'Сбросить', danger: true })
+  if (!ok) return
   saveMsg.value = ''
   saveErr.value = ''
   saving.value = true

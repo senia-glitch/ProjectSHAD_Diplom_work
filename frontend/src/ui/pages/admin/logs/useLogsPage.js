@@ -43,7 +43,7 @@ export function useLogsPage() {
       total.value = data.total
     } catch (e) {
       if (my !== requestId) return
-      error.value = e.payload?.error?.message || e.message || 'Не удалось загрузить журнал'
+      error.value = e.message || 'Не удалось загрузить журнал'
       logError('logs', 'reload:error', { error: e.message })
     } finally {
       if (my === requestId) loading.value = false

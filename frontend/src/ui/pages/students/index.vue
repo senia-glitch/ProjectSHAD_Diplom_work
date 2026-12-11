@@ -170,7 +170,7 @@
                 <input v-model.number="editForm.discount" type="number" min="0" max="100" step="5" />
               </label>
             </div>
-            <div v-if="editForm.hourly_rate > 0 && editForm.discount > 0" class="final-price">
+            <div v-if="editForm.hourly_rate > 0 && editForm.discount > 0 && editForm.discount <= 100" class="final-price">
               <span class="final-price-label">Итого для ученика:</span>
               <span class="final-price-val">{{ finalPrice(editForm.hourly_rate, editForm.discount) }} руб/час</span>
               <span class="final-price-save">−{{ discountAmount(editForm.hourly_rate, editForm.discount) }} руб</span>
@@ -309,6 +309,7 @@ import { finalPrice, discountAmount, safeUrl } from '../../../logic/utils/index.
 import { SLOT_STEP_OPTIONS, SLOT_STEP_DEFAULT } from '../../../logic/constants/index.js'
 import { logError, logInfo } from '../../../logic/logger/index.js'
 import { useRosterStore } from '../../../logic/store/index.js'
+import { askConfirm } from '../../legacy/testing/kit.js'
 
 const { role, isLoggedIn } = useUser()
 const { handleLogout } = useLogout()
@@ -370,7 +371,9 @@ async function answerLink(accept) {
 }
 
 async function withdrawLink() {
-  if (!selected.value || !window.confirm('Отозвать заявку на связь с учеником?')) return
+  if (!selected.value) return
+  const ok = await askConfirm('Отозвать заявку?', 'Заявка на связь с учеником будет отозвана.', { okText: 'Отозвать', danger: true })
+  if (!ok) return
   answering.value = true
   answerErr.value = ''
   try {
@@ -587,7 +590,8 @@ async function handleSave() {
 
 async function resetToDefaults() {
   if (!selected.value) return
-  if (!confirm('Сбросить настройки ученика к значениям по умолчанию?')) return
+  const ok = await askConfirm('Сбросить условия ученика?', 'Ставка, скидка и другие условия этого ученика вернутся к вашим настройкам по умолчанию.', { okText: 'Сбросить', danger: true })
+  if (!ok) return
   resetError.value = ''
   try {
     const updated = await resetTutorConfiguration(selected.value.config_id)
@@ -605,7 +609,8 @@ async function resetToDefaults() {
 }
 
 async function deleteConfig() {  if (!selected.value) return
-  if (!confirm('Удалить этого ученика?')) return
+  const ok = await askConfirm(`Удалить ученика «${studentName(selected.value.student_id)}»?`, 'Ученик пропадёт из вашего списка. Чтобы снова связаться, понадобится новая заявка по личному коду.', { okText: 'Удалить', danger: true })
+  if (!ok) return
   deleteError.value = ''
   try {
     await removeTutorConfiguration(selected.value.config_id)

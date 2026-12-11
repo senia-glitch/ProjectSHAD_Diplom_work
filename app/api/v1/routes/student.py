@@ -1,6 +1,7 @@
 from core import run
 from app.scenarios.student.configurations import StudentAnswerLinkDTO, StudentAnswerLinkResponse
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Body, Depends, Header, Query
+from pydantic import BaseModel, Field
 from app.api.access import external_scenario
 from app.api.v1.dependencies import get_current_user
 from app.scenarios.student.configurations import (
@@ -142,18 +143,28 @@ async def join_lesson(
     return await run("student_join_lesson", dto)
 
 
+class LeaveReasonBody(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
 @router.delete("/lessons/{lesson_id}/leave", response_model=StudentLeaveLessonResponse)
 @external_scenario("student.leave_lesson", core="student_leave_lesson")
 async def leave_lesson(
     lesson_id: int,
-    reason: str | None = Query(default=None, max_length=500),
+    body: LeaveReasonBody | None = Body(default=None),
+    reason: str | None = Query(
+        default=None, max_length=500, deprecated=True,
+        description="Устаревший способ: строка запроса попадает в журналы. Передавайте reason в теле.",
+    ),
     authorization: str = Header(...),
     current_user: dict = Depends(get_current_user),
 ):
+    # Причина — личный текст ученика: принимаем её в теле запроса, чтобы она
+    # не оседала в журналах веб-сервера и прокси. Query оставлен для старых клиентов.
     dto = StudentLeaveLessonDTO(
         access_token=authorization.split(" ")[1],
         lesson_id=lesson_id,
-        reason=reason,
+        reason=body.reason if body and body.reason is not None else reason,
     )
     return await run("student_leave_lesson", dto)
 

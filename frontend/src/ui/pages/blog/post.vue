@@ -166,7 +166,9 @@ async function handleComment() {
 async function startReply(c) {
   replyTo.value = c
   replyError.value = ''
-  replyText.value = `${c.author_name.split(' ')[0]}, `
+  // Адресат уже назван над полем («Ответ для …»); имя из ФИО не угадываем —
+  // первым словом может оказаться фамилия.
+  replyText.value = ''
   await nextTick()
   const el = Array.isArray(replyInput.value) ? replyInput.value[0] : replyInput.value
   el?.focus()

@@ -6,6 +6,7 @@ from core import BaseScenario, ConflictError, NotFoundError, register_scenario
 from app.scenarios.testing.common import BadRequestError, dumps, loads, now, sanitize_html
 from app.scenarios.testing.quizzes import has_access, load_owned, student_tasks
 from app.scenarios.testing.tasks import auto_grade, grade_attempt
+from app.utils.notifications import get_user_name, notify_user
 
 Grade = Literal['удовлетворительно', 'хорошо', 'замечательно']
 MAX_ANSWERS_SIZE = 300_000
@@ -186,6 +187,22 @@ class ReviewAttempt(BaseScenario):
         row = await _load(self._db, dto.attempt_id)
         if row['owner_id'] != dto.actor_id:
             raise NotFoundError('Результат не найден')
+        comment = dto.teacher_comment.strip()
         await self._db.update('quiz_attempts', dto.attempt_id, {
-            'teacher_grade': dto.teacher_grade, 'teacher_comment': dto.teacher_comment.strip(), 'reviewed_at': now()})
+            'teacher_grade': dto.teacher_grade, 'teacher_comment': comment, 'reviewed_at': now()})
+        changed = dto.teacher_grade != row['teacher_grade'] or comment != (row['teacher_comment'] or '')
+        # Результат прежней версии ученику не виден — не зовём его туда уведомлением.
+        visible = row['quiz_version'] == row['current_version']
+        if changed and visible and (dto.teacher_grade or comment):
+            await notify_user(self._db, row['student_id'], 'test_review', _review_text(
+                await get_user_name(self._db, dto.actor_id), row['test_title'], dto.teacher_grade, comment))
         return _summary(await _load(self._db, dto.attempt_id))
+
+
+def _review_text(tutor: str, title: str, grade: str | None, comment: str) -> str:
+    text = f'{tutor} проверил(а) ваш тест «{title[:80]}»'
+    if grade:
+        text += f': оценка «{grade}»'
+    if comment:
+        text += '. Есть комментарий' if grade else ': есть комментарий'
+    return text

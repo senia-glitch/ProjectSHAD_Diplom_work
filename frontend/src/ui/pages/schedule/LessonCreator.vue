@@ -186,9 +186,9 @@ async function handleCreate() {
       for (const lessonId of lessonIds) logInfo('schedule', 'create:ok', { lesson_id: lessonId })
       const failures = failed.map((f) => {
         if (f.kind === 'participant' && !f.network) {
-          return `урок создан, ученик — ${f.payload?.error?.message || 'Ошибка'}`
+          return `урок создан, ученик — ${f.message || 'Ошибка'}`
         }
-        return `${fmtPreview(f.start, f.end)}: ${f.network ? f.message : f.payload?.error?.message || 'Ошибка'}`
+        return `${fmtPreview(f.start, f.end)}: ${f.message || 'Ошибка'}`
       })
       for (const f of failed) logError('schedule', 'create:fail', { start: f.start, error: f.message })
       if (failures.length) {

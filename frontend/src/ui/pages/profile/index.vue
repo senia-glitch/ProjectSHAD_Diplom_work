@@ -73,6 +73,37 @@
           </button>
         </form>
       </div>
+      <div v-if="user && canManageData" class="profile-card profile-card--wide">
+        <h3 class="card-title">Пароль</h3>
+        <form class="profile-form pw-form" @submit.prevent="handleChangePassword" novalidate>
+          <input type="text" name="username" autocomplete="username" :value="user.username" hidden />
+          <div class="form-group" :class="{ 'has-error': pwErrors.old }">
+            <label for="profile-pw-old">Текущий пароль</label>
+            <input id="profile-pw-old" v-model="pw.old" type="password" autocomplete="current-password"
+              :aria-invalid="!!pwErrors.old" :class="{ error: pwErrors.old }" />
+            <span v-if="pwErrors.old" class="field-error">{{ pwErrors.old }}</span>
+          </div>
+          <div class="form-group" :class="{ 'has-error': pwErrors.new }">
+            <label for="profile-pw-new">Новый пароль</label>
+            <input id="profile-pw-new" v-model="pw.new" type="password" autocomplete="new-password" maxlength="72"
+              :aria-invalid="!!pwErrors.new" :class="{ error: pwErrors.new }" />
+            <span v-if="pwErrors.new" class="field-error">{{ pwErrors.new }}</span>
+            <span v-else class="field-hint">Не менее 8 символов.</span>
+          </div>
+          <div class="form-group" :class="{ 'has-error': pwErrors.repeat }">
+            <label for="profile-pw-repeat">Новый пароль ещё раз</label>
+            <input id="profile-pw-repeat" v-model="pw.repeat" type="password" autocomplete="new-password" maxlength="72"
+              :aria-invalid="!!pwErrors.repeat" :class="{ error: pwErrors.repeat }" />
+            <span v-if="pwErrors.repeat" class="field-error">{{ pwErrors.repeat }}</span>
+          </div>
+          <div v-if="pwServerError" class="server-error" role="alert">{{ pwServerError }}</div>
+          <div v-if="pwSuccess" class="server-success" role="status">{{ pwSuccess }}</div>
+          <button type="submit" class="btn btn--primary" :disabled="pwBusy">
+            {{ pwBusy ? 'Сохранение...' : 'Сменить пароль' }}
+          </button>
+          <p class="field-hint">После смены пароля на других устройствах нужно будет войти заново.</p>
+        </form>
+      </div>
       <div v-if="user" class="profile-card profile-card--wide">
         <h3 class="card-title">Вид интерфейса</h3>
         <fieldset class="nav-modes">
@@ -117,7 +148,7 @@ import ProfileTour from './ProfileTour.vue'
 import { useUser, useLogout } from '../../composables/index.js'
 import { UserAvatar } from '../../components/index.js'
 import { NAV_MODES, scheduleTypeFromNavMode, useNavMode } from '../../composables/index.js'
-import { deleteMyAccount, loadConsentStatus, loadMyDataExport, loadMyProfile, saveMyProfile, saveTutorSettings } from '../../../logic/actions/index.js'
+import { changeMyPassword, deleteMyAccount, loadConsentStatus, loadMyDataExport, loadMyProfile, saveMyProfile, saveTutorSettings } from '../../../logic/actions/index.js'
 import { askConfirm } from '../../legacy/testing/kit.js'
 import { useAuthStore } from '../../../logic/store/index.js'
 import { logError } from '../../../logic/logger/index.js'
@@ -148,6 +179,43 @@ const loadError = ref('')
 
 // ----- Персональные данные (152-ФЗ): согласие, выгрузка, отзыв согласия удалением аккаунта -----
 const canManageData = computed(() => role.value === 'student' || role.value === 'tutor')
+
+// ----- Смена пароля -----
+const pw = reactive({ old: '', new: '', repeat: '' })
+const pwErrors = reactive({ old: '', new: '', repeat: '' })
+const pwBusy = ref(false)
+const pwServerError = ref('')
+const pwSuccess = ref('')
+
+function validatePassword() {
+  pwErrors.old = pw.old ? '' : 'Введите текущий пароль'
+  pwErrors.new = ''
+  pwErrors.repeat = ''
+  if (!pw.new) pwErrors.new = 'Введите новый пароль'
+  else if (pw.new.length < 8) pwErrors.new = 'Не менее 8 символов'
+  else if (new TextEncoder().encode(pw.new).length > 72) pwErrors.new = 'Пароль слишком длинный'
+  else if (pw.new === pw.old) pwErrors.new = 'Новый пароль совпадает с текущим'
+  if (!pwErrors.new && pw.repeat !== pw.new) pwErrors.repeat = 'Пароли не совпадают'
+  return !pwErrors.old && !pwErrors.new && !pwErrors.repeat
+}
+
+async function handleChangePassword() {
+  pwServerError.value = ''
+  pwSuccess.value = ''
+  if (!validatePassword()) return
+  pwBusy.value = true
+  try {
+    await changeMyPassword({ username: user.value.username, oldPassword: pw.old, newPassword: pw.new })
+    Object.assign(pw, { old: '', new: '', repeat: '' })
+    pwSuccess.value = 'Пароль изменён. На других устройствах войдите с новым паролем.'
+  } catch (e) {
+    if (e.payload?.error?.message === 'Invalid current password') pwErrors.old = e.message
+    else pwServerError.value = e.message || 'Не удалось сменить пароль'
+    logError('profile', 'changePassword:fail', { status: e.status })
+  } finally {
+    pwBusy.value = false
+  }
+}
 const consent = ref(null)
 const pdBusy = ref('')
 const pdError = ref('')
@@ -302,6 +370,7 @@ async function handleUpdate() {
 .avatar-row input { flex: 1; min-width: 0; }
 .field-hint { font-size: 12px; color: var(--muted); }
 .profile-card--wide { grid-column: 2; }
+.pw-form { max-width: 420px; }
 .pd-line { margin: 0 0 12px; font-size: 13px; line-height: 1.5; }
 .pd-line a { margin-left: 4px; }
 .pd-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }

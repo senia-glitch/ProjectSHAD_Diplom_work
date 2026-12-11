@@ -77,8 +77,10 @@ export async function createStudentLesson({ tutorUserId, startTime, endTime }) {
 }
 
 // Отмена урока учеником (или отзыв заявки) с необязательной причиной.
+// Причина уходит в теле запроса, а не в адресе: адреса пишутся в журналы серверов.
 export function cancelStudentLesson(lessonId, reason) {
-  return apiFetch(withQuery(`/api/v1/student/lessons/${lessonId}/leave`, { reason: reason || undefined }), {
+  return apiFetch(`/api/v1/student/lessons/${lessonId}/leave`, {
     method: 'DELETE',
+    body: { reason: reason || null },
   })
 }

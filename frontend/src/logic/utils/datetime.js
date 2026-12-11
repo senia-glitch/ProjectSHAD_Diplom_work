@@ -21,9 +21,18 @@ export function fmtTime(iso) {
   return t ? t.slice(0, 5) : iso
 }
 
+// Дата и время для людей: «16.12.2026 18:00» (строка ISO уже в поясе пользователя).
 export function fmtDateTime(iso) {
   if (!iso) return ''
-  return iso.replace('T', ' ').slice(0, 16)
+  const s = String(iso).replace('T', ' ')
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/)
+  if (!m) return s.slice(0, 16)
+  return m[4] ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}` : `${m[3]}.${m[2]}.${m[1]}`
+}
+
+// Только дата для людей: «28.12.2026».
+export function fmtDay(iso) {
+  return fmtDateTime(String(iso || '').slice(0, 10))
 }
 
 export function fmtDate(d) {

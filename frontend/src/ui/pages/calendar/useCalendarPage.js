@@ -41,7 +41,7 @@ export function useCalendarPage() {
       lessons.value = rows
     } catch (e) {
       if (my !== requestId) return
-      error.value = e.payload?.error?.message || e.message || 'Не удалось загрузить календарь'
+      error.value = e.message || 'Не удалось загрузить календарь'
       logError('calendar', 'reload:error', { error: e.message })
     } finally {
       if (my === requestId) loading.value = false

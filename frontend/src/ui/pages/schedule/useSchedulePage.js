@@ -502,7 +502,7 @@ export function useSchedulePage() {
         failed = result.failed
       } catch (e) {
         if (e.status) {
-          editErr.value = e.payload?.error?.message || 'Ошибка'
+          editErr.value = e.message || 'Ошибка'
           logError('schedule', 'update:fail', { status: e.status, error: e.payload?.error })
           return
         }
@@ -511,7 +511,7 @@ export function useSchedulePage() {
       const failures = failed.map((f) => {
         const name = studentName(f.uid)
         if (f.network) return `${name}: сеть`
-        return `${name}: ${f.payload?.error?.message || (f.op === 'add' ? 'не добавлен' : 'не удалён')}`
+        return `${name}: ${f.message || (f.op === 'add' ? 'не добавлен' : 'не удалён')}`
       })
 
       await loadParticipants(l.lesson_id)

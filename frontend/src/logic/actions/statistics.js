@@ -46,7 +46,7 @@ export async function loadStatisticsLessons(filters = {}) {
     if (my !== lessonsSeq) throw e
     store.setLessons([])
     store.lessonsError = e.status
-      ? e.payload?.error?.message || e.message || 'Не удалось загрузить уроки'
+      ? e.message || 'Не удалось загрузить уроки'
       : 'Ошибка сети'
     throw e
   } finally {

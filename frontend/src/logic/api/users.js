@@ -22,4 +22,9 @@ export function patchMe(patch) {
 export const getMyConsent = () => apiFetch('/api/v1/users/me/consent')
 export const postMyConsent = (version) => apiFetch('/api/v1/users/me/consent', { method: 'POST', body: { version }, retry: false })
 export const getMyDataExport = () => apiFetch('/api/v1/users/me/export')
+// Смена пароля: сервер проверяет текущий и завершает все сессии (refresh отзывается).
+export const postChangePassword = (oldPassword, newPassword) =>
+  apiFetch('/api/v1/users/me/change-password', {
+    method: 'POST', body: { old_password: oldPassword, new_password: newPassword }, retry: false,
+  })
 export const postDeleteMe = () => apiFetch('/api/v1/users/me/delete', { method: 'POST', body: {}, retry: false })

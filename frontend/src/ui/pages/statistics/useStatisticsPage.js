@@ -114,7 +114,7 @@ export function useStatisticsPage({ root = false } = {}) {
       })
     } catch (e) {
       error.value = e.status
-        ? e.payload?.error?.message || e.message || 'Не удалось загрузить статистику'
+        ? e.message || 'Не удалось загрузить статистику'
         : 'Ошибка сети'
       logError('statistics', 'reload:error', { error: e.message })
     } finally {

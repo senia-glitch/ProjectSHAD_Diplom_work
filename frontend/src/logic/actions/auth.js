@@ -6,7 +6,7 @@ import {
   postRefresh,
   postLogout,
   postRegister,
-  postDeleteMe,
+  postDeleteMe, postChangePassword,
   getMyConsent,
   postMyConsent,
   getMyDataExport,
@@ -186,6 +186,19 @@ export async function loginAdminWithKey(key) {
 export const loadConsentStatus = () => getMyConsent()
 export const acceptConsent = (version) => postMyConsent(version)
 export const loadMyDataExport = () => getMyDataExport()
+
+// Смена пароля. Сервер отзывает все сессии, включая текущую, поэтому сразу
+// входим заново с новым паролем: на этом устройстве работа не прерывается,
+// на остальных потребуется вход.
+export async function changeMyPassword({ username, oldPassword, newPassword }) {
+  await postChangePassword(oldPassword, newPassword)
+  try {
+    await loginUser({ username, password: newPassword })
+  } catch {
+    // Пароль уже сменён, а повторный вход сорвался (сеть): старая сессия отозвана.
+    throw new Error('Пароль изменён, но войти заново не удалось. Войдите с новым паролем')
+  }
+}
 
 // Отзыв согласия = удаление аккаунта: сервер удаляет данные, локальная сессия очищается.
 export async function deleteMyAccount() {

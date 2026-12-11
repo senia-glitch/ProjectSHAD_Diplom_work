@@ -14,10 +14,12 @@
         </div>
       </div>
 
+      <!-- Ошибка сохранения — сразу под кнопками, которые её вызвали. -->
+      <div v-if="error" class="notice error save-error" role="alert">{{ error }}</div>
       <div v-if="loadError" class="notice error" role="alert">{{ loadError }}</div>
       <div v-else class="split">
         <form class="form-card stack-sm" @submit.prevent="save(form.status)">
-          <label>Заголовок <input v-model="form.title" type="text" maxlength="200" required></label>
+          <label>Заголовок <input ref="titleInput" v-model="form.title" type="text" maxlength="200" required :aria-invalid="titleInvalid" :class="{ 'input-invalid': titleInvalid }"></label>
           <label>Текст
             <span ref="toolbarSlot" class="md-toolbar-slot"></span>
             <textarea ref="bodyArea" v-model="form.body" class="editor" maxlength="50000" @input="dirty = true"></textarea>
@@ -28,7 +30,6 @@
           </label>
           <label class="check"><input v-model="form.pinned" type="checkbox"> Закрепить вверху моего блога</label>
           <p v-if="form.status === 'published'" class="hint">Запись опубликована. «Сохранить черновик» снимет её с публикации.</p>
-          <div v-if="error" class="notice error" role="alert">{{ error }}</div>
         </form>
         <section class="preview" aria-label="Предпросмотр">
           <h3 class="preview-title">Предпросмотр</h3>
@@ -42,7 +43,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import MarkdownView from '../../components/MarkdownView.vue'
@@ -65,13 +66,29 @@ const loadError = ref('')
 const dirty = ref(false)
 const bodyArea = ref(null)
 const toolbarSlot = ref(null)
+const titleInput = ref(null)
+const titleInvalid = ref(false)
 let snapshot = ''
+
+// Исправленное поле снимает устаревшую ошибку, не дожидаясь нового нажатия.
+watch(() => form.title, (v) => {
+  if (titleInvalid.value && v.trim()) {
+    titleInvalid.value = false
+    error.value = ''
+  }
+})
 
 const state = () => JSON.stringify({ ...form, tags: tags.value })
 
 async function save(status) {
   error.value = ''
-  if (!form.title.trim()) { error.value = 'Укажите заголовок'; return }
+  titleInvalid.value = false
+  if (!form.title.trim()) {
+    error.value = 'Укажите заголовок'
+    titleInvalid.value = true
+    titleInput.value?.focus()
+    return
+  }
   saving.value = true
   try {
     const saved = await savePost(postId.value, { title: form.title, body: form.body, tags: tags.value, status, pinned: form.pinned })
@@ -121,6 +138,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 
 <style scoped>
 .preview-heading { margin: 0 0 12px; font-size: 1.35rem; }
+.save-error { margin-bottom: 12px; }
+.input-invalid { border-color: var(--danger); }
 .check { display: flex; align-items: center; gap: 8px; flex-direction: row; }
 .check input { width: auto; }
 .preview .tags { margin-top: 16px; }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toDateStr, toMinutes, toMin, fmtTime, fmtDateTime, fmtDate, toIso, dateOf, getWeekStart, nearestWeekday } from './datetime.js'
+import { toDateStr, toMinutes, toMin, fmtTime, fmtDateTime, fmtDay, fmtDate, toIso, dateOf, getWeekStart, nearestWeekday } from './datetime.js'
 
 describe('toDateStr', () => {
   it('режет ISO с T и с пробелом', () => {
@@ -27,7 +27,10 @@ describe('fmtTime / fmtDateTime', () => {
   it('форматирует время и дату-время', () => {
     expect(fmtTime('2026-09-24T02:01:00')).toBe('02:01')
     expect(fmtTime('2026-09-24 02:01:00')).toBe('02:01')
-    expect(fmtDateTime('2026-09-24T02:01:00')).toBe('2026-09-24 02:01')
+    expect(fmtDateTime('2026-09-24T02:01:00')).toBe('24.09.2026 02:01')
+    expect(fmtDateTime('2026-09-24 02:01:00')).toBe('24.09.2026 02:01')
+    expect(fmtDateTime('2026-09-24')).toBe('24.09.2026')
+    expect(fmtDay('2026-12-28T10:00:00')).toBe('28.12.2026')
     expect(fmtTime('')).toBe('')
   })
 })

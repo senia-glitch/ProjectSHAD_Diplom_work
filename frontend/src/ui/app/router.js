@@ -74,6 +74,8 @@ export const routes = [
   { path: '/admin/system', name: 'admin-system', component: () => import('../pages/admin/system/index.vue'), meta: { roles: ['admin'], adminArea: true } },
   { path: '/admin/settings', name: 'admin-settings', component: () => import('../pages/admin/settings.vue'), meta: { roles: ['admin'], adminArea: true } },
   { path: '/admin/logs', name: 'admin-logs', component: () => import('../pages/admin/logs/index.vue'), meta: { roles: ['admin'], adminArea: true } },
+  // Последним: любой неизвестный адрес. Сессию восстанавливаем, чтобы меню было как у вошедшего.
+  { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('../pages/not-found/index.vue'), meta: { public: true, optionalAuth: true } },
 ]
 
 export function createAppRouter() {

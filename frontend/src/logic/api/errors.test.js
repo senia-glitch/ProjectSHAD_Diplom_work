@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { translateErrorMessage } from './errors.js'
+import { translateErrorMessage, describeValidationErrors } from './errors.js'
 import { apiFetch, registerTokenProvider, registerRefreshHandler, registerUnauthorizedHandler } from './client.js'
 
 describe('translateErrorMessage', () => {
@@ -81,5 +81,34 @@ describe('ошибки расписания на русском', () => {
     expect(translateErrorMessage(422, 'Lesson must be booked at least 24h in advance'))
       .toBe('Записаться можно не позднее чем за 24 ч до начала')
     expect(translateErrorMessage(409, 'Time is already taken by another lesson')).toBe('Это время уже занято другим уроком')
+  })
+})
+
+describe('ошибки проверки 422', () => {
+  const discount = { type: 'less_than_equal', loc: ['body', 'discount'], msg: 'Input should be less than or equal to 100', ctx: { le: 100 } }
+
+  it('называет поле и нарушенное правило по-русски', () => {
+    expect(describeValidationErrors([discount])).toBe('Проверьте поля: скидка — не больше 100')
+    expect(describeValidationErrors([{ type: 'string_too_short', loc: ['body', 'new_password'], ctx: { min_length: 8 } }]))
+      .toBe('Проверьте поля: новый пароль — не короче 8 символов')
+    expect(describeValidationErrors([{ type: 'value_error', loc: ['body', 'start_time'], msg: 'Value error, start_time must be less than end_time' }]))
+      .toBe('Проверьте поля: начало — Начало должно быть раньше окончания')
+    expect(describeValidationErrors(null)).toBe('')
+  })
+
+  it('apiFetch: 422 даёт текст по полям и список полей для подсветки', async () => {
+    registerTokenProvider(() => null)
+    const payload = { error: { message: 'Validation failed', details: [discount] } }
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 422, json: async () => payload }))
+    await expect(apiFetch('/x', { auth: false })).rejects.toMatchObject({
+      status: 422,
+      message: 'Проверьте поля: скидка — не больше 100',
+      fields: ['discount'],
+    })
+  })
+
+  it('доменная 422 без details переводится как раньше', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 422, json: async () => ({ error: { message: 'Invalid current password' } }) }))
+    await expect(apiFetch('/x', { auth: false })).rejects.toMatchObject({ message: 'Текущий пароль указан неверно', fields: [] })
   })
 })

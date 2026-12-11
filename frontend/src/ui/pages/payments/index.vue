@@ -66,7 +66,7 @@
               </thead>
               <tbody>
                 <tr v-for="r in rows" :key="r.lesson_id + ':' + r.student_id">
-                  <td>{{ r.date }}</td>
+                  <td>{{ fmtDay(r.date) }}</td>
                   <td>{{ r.start }}–{{ r.end }}</td>
                   <td>{{ r.student_name }}</td>
                   <td class="col-num">{{ formatMoney(r.amount) }}</td>
@@ -117,7 +117,7 @@
 <script setup>
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import { useUser, useLogout } from '../../composables/index.js'
-import { formatMoney } from '../../../logic/utils/index.js'
+import { formatMoney, fmtDay } from '../../../logic/utils/index.js'
 import { usePaymentsPage } from './usePaymentsPage.js'
 
 const { role, isLoggedIn } = useUser()

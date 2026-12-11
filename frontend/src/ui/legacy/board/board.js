@@ -191,7 +191,7 @@ async function importBoard(boardId, data, mode, code) {
     if (error.status === 422 && Array.isArray(details) && details[0]?.msg) {
       throw new Error(String(details[0].msg).replace(/^Value error, /, ""));
     }
-    throw new Error(error.payload?.error?.message || error.message || "Не удалось загрузить файл");
+    throw new Error(error.message || "Не удалось загрузить файл");
   }
 }
 

@@ -7,6 +7,7 @@ from core import BaseScenario, NotFoundError, register_scenario
 from pydantic import BaseModel, Field
 
 from app.scenarios.testing.common import now
+from app.utils.notifications import get_user_name, notify_user
 from app.scenarios.testing.quizzes import ActorDTO, load_owned
 
 LINKED_STUDENTS = (
@@ -78,15 +79,21 @@ class ListAccess(BaseScenario):
 @register_scenario('testing.access_set', dto=SetAccessDTO, response=AccessItem)
 class SetAccess(BaseScenario):
     async def execute(self, dto):
-        await load_owned(self._db, dto.actor_id, dto.test_id)
+        test = await load_owned(self._db, dto.actor_id, dto.test_id)
         linked = await self._db.query(LINKED_STUDENTS + ' AND u.id = :s', {'owner': dto.actor_id, 's': dto.student_id})
         params = {'t': dto.test_id, 's': dto.student_id}
         if dto.enabled:
             if not linked:
                 raise NotFoundError('Ученик не найден среди ваших учеников')
-            await self._db.query(
+            granted = await self._db.query(
                 'INSERT INTO quiz_access (quiz_id, student_id, granted_at) VALUES (:t, :s, :at) '
-                'ON CONFLICT (quiz_id, student_id) DO NOTHING', params | {'at': now()}, channel='write')
+                'ON CONFLICT (quiz_id, student_id) DO NOTHING RETURNING quiz_id',
+                params | {'at': now()}, channel='write')
+            if granted:
+                # Только новый доступ: повторное включение уже открытого теста не шлёт дубль.
+                tutor = await get_user_name(self._db, dto.actor_id)
+                await notify_user(self._db, dto.student_id, 'test_access',
+                                  f'{tutor} открыл(а) вам тест «{test["title"][:80]}». Он в разделе «Тесты»')
         else:
             await self._db.query('DELETE FROM quiz_access WHERE quiz_id = :t AND student_id = :s',
                                  params, channel='write')
