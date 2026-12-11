@@ -26,3 +26,8 @@ files_content_*.txt
 # Сервер: секреты и резервные копии БД.
 .env.production
 backups/
+
+# Локальные материалы: документация стартапа, QA-отчёты, настройки Claude.
+Documentation_This_SHAD_StartUp/
+qa/
+.claude/
