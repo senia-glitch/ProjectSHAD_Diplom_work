@@ -139,6 +139,8 @@ class ExportMyDataScenario(BaseScenario):
                   'WHERE user_id = :u ORDER BY id')
         await put('pd_consents', 'SELECT policy_version, accepted_at FROM pd_consents WHERE user_id = :u '
                   'ORDER BY accepted_at')
+        await put('onboarding_progress', 'SELECT scenario_key, state, updated_at FROM onboarding_progress '
+                  'WHERE user_id = :u ORDER BY scenario_key')
         policy = await current_policy(db)
         return PersonalDataExport(generated_at=datetime.now(timezone.utc), policy_version=policy.version,
                                   account=account, sections=sections)

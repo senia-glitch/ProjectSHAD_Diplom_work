@@ -159,5 +159,19 @@
     "action": "admin.privacy_settings_save",
     "response": "PolicyState",
     "scenario": "admin_privacy_settings_save"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/onboarding",
+    "action": "admin.onboarding_posts",
+    "response": "OnboardingPostList",
+    "scenario": "admin_onboarding_posts"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/admin/onboarding/{key}",
+    "action": "admin.onboarding_post_save",
+    "response": "OnboardingPostView",
+    "scenario": "admin_onboarding_post_save"
   }
 ]

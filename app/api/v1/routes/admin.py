@@ -23,6 +23,9 @@ from app.scenarios.admin.database import (
     DbActorDTO, RowChangeDTO, RowChangeResponse, RowsDTO, RowsResponse, SqlDTO, SqlResponse, TablesResponse,
 )
 from app.scenarios.admin.settings import AdminSettingsActorDTO, BoardSettingsSaveDTO, BoardSettingsView
+from app.scenarios.onboarding.guides import (
+    POST_MAX, OnboardingAdminActorDTO, OnboardingPostList, OnboardingPostSaveDTO, OnboardingPostView,
+)
 from app.core.board_settings import AUTOSAVE_MAX_MINUTES, AUTOSAVE_MIN_MINUTES
 from app.realtime.hub import hub
 from pydantic import BaseModel, Field
@@ -265,3 +268,22 @@ async def board_settings_save(request: Request, body: BoardSettingsBody, user: d
     # Этот процесс применяет интервал сразу; остальные перечитают его в течение минуты.
     hub.autosave_seconds = result.autosave_minutes * 60
     return result
+
+
+class OnboardingPostBody(BaseModel):
+    """Пост владельца к сценарию онбординга (Markdown). Пустой текст — убрать пост."""
+    body: str = Field(default='', max_length=POST_MAX)
+
+
+@router.get("/onboarding", response_model=OnboardingPostList)
+@external_scenario("admin.onboarding_posts", core="admin_onboarding_posts")
+async def onboarding_posts(request: Request, user: dict = Depends(get_current_user)):
+    return await run("admin_onboarding_posts", OnboardingAdminActorDTO(actor_id=user["user_id"], ip=client_ip(request)))
+
+
+@router.put("/onboarding/{key}", response_model=OnboardingPostView)
+@external_scenario("admin.onboarding_post_save", core="admin_onboarding_post_save")
+async def onboarding_post_save(key: str, request: Request, body: OnboardingPostBody,
+                               user: dict = Depends(get_current_user)):
+    return await run("admin_onboarding_post_save", OnboardingPostSaveDTO(
+        actor_id=user["user_id"], ip=client_ip(request), key=key, body=body.body))

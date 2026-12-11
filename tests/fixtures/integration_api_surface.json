@@ -404,5 +404,19 @@
     "action": "users.export_me",
     "response": "PersonalDataExport",
     "scenario": "users.export_me"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/onboarding",
+    "action": "onboarding.list",
+    "response": "OnboardingList",
+    "scenario": "onboarding.list"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/onboarding/{key}",
+    "action": "onboarding.progress",
+    "response": "OnboardingList",
+    "scenario": "onboarding.progress"
   }
 ]

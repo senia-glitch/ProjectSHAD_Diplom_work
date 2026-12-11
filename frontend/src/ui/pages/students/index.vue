@@ -4,14 +4,16 @@
       <div class="page-header">
         <div class="page-title-row">
           <h1 class="page-title">Ученики</h1>
-          <button type="button" class="help-btn" title="Как пользоваться страницей" @click="showTour = true">?</button>
-          <button class="btn btn--pri" @click="openModal">Добавить ученика</button>
+          <button type="button" class="help-btn" title="Подсказки по разделу" aria-label="Подсказки по разделу" @click="showHelp = true">?</button>
+          <button class="btn btn--pri" data-onb="students-add" @click="openModal">Добавить ученика</button>
         </div>
         <p class="page-desc">Ученики и их настройки</p>
       </div>
+      <GuideOffer block="students" />
       <StudentsTour v-if="showTour" @close="showTour = false" />
+      <BlockHelp v-if="showHelp" block="students" title="Ученики" @close="showHelp = false" @tour="showHelp = false; showTour = true" />
       <div class="content-grid">
-        <div class="list-panel">
+        <div class="list-panel" data-onb="students-list">
           <div
             v-for="c in configurations"
             :key="c.config_id"
@@ -36,7 +38,7 @@
           <div v-if="listError" class="empty empty--err">{{ listError }}</div>
         </div>
 
-        <div v-if="selected && selected.status === 'PENDING'" class="detail-panel">
+        <div v-if="selected && selected.status === 'PENDING'" class="detail-panel" data-onb="students-pending">
           <div class="detail-header">
             <h2>{{ selected.student_full_name || studentName(selected.student_id) }}</h2>
           </div>
@@ -60,7 +62,7 @@
           <div class="detail-header">
             <h2>{{ selectedDetail?.student_name || studentName(selected.student_id) }}</h2>
             <div class="detail-buttons" v-if="selectedDetail && !editing && detailTab === 'terms'">
-              <button class="btn btn--pri btn--sm" @click="startEdit">Редактировать</button>
+              <button class="btn btn--pri btn--sm" data-onb="students-edit" @click="startEdit">Редактировать</button>
               <button class="btn btn--gry btn--sm" @click="resetToDefaults">Сбросить</button>
               <button class="btn btn--dan btn--sm" @click="deleteConfig">Удалить</button>
             </div>
@@ -161,7 +163,7 @@
             </div>
           </template>
 
-          <form v-else-if="selectedDetail && editing" class="side-form" @submit.prevent="handleSave" novalidate>
+          <form v-else-if="selectedDetail && editing" class="side-form" data-onb="students-edit-form" @submit.prevent="handleSave" novalidate>
             <div class="frow">
               <label class="fl">Ставка (₽/час)
                 <input v-model.number="editForm.hourly_rate" type="number" min="0" step="100" />
@@ -257,7 +259,7 @@
 
     <Teleport to="body">
       <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
-        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="add-student-title">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="add-student-title" data-onb="students-add-dialog">
           <h3 id="add-student-title" class="modal-title">Добавить ученика</h3>
           <p class="modal-desc">Введите личный код ученика — он указан в его профиле</p>
           <div class="form-group">
@@ -265,6 +267,7 @@
             <input
               id="personal-code"
               v-model="personalCode"
+              data-onb="students-code"
               class="form-input"
               :class="{ 'form-input--error': addError }"
               type="text"
@@ -288,13 +291,15 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import StudentsTour from './StudentsTour.vue'
+import BlockHelp from '../../blocks/onboarding/BlockHelp.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import StudentActivity from './StudentActivity.vue'
 import ChatThread from '../messages/ChatThread.vue'
 import RoadmapBoard from '../roadmap/RoadmapBoard.vue'
-import { useUser, useLogout, useEscapeKey } from '../../composables/index.js'
+import { useUser, useLogout, useEscapeKey, useOnboarding } from '../../composables/index.js'
 import {
   loadTutorStudents,
   loadTutorConfigurations,
@@ -314,6 +319,7 @@ import { askConfirm } from '../../legacy/testing/kit.js'
 const { role, isLoggedIn } = useUser()
 const { handleLogout } = useLogout()
 const showTour = ref(false)
+const showHelp = ref(false)
 const rosterStore = useRosterStore()
 const configurations = computed(() => rosterStore.configurations)
 const students = computed(() => rosterStore.students)
@@ -576,6 +582,7 @@ async function handleSave() {
     selectedDetail.value = { ...updated, student_name: studentName(updated.student_id) }
     editing.value = false
     updateMsg.value = 'Сохранено'
+    onboarding.signal('students:terms-saved')
     logInfo('students', 'update:ok', { id: selected.value.config_id })
     setTimeout(() => (updateMsg.value = ''), 3000)
   } catch (e) {
@@ -649,6 +656,7 @@ async function addStudent() {
     const created = configurations.value.find((c) => c.config_id === data.config_id)
     closeModal()
     if (created) await selectConfig(created)
+    onboarding.signal('students:link-sent')
   } catch (e) {
     addError.value = e.status
       ? e.message || 'Ошибка добавления'
@@ -659,6 +667,15 @@ async function addStudent() {
 }
 
 onMounted(fetchRoster)
+
+// Онбординг: проверка сценария увидела новые данные (ученик принял заявку) —
+// перечитать список и обновить открытого ученика.
+const onboarding = useOnboarding()
+watch(onboarding.dataVersion, async () => {
+  await fetchRoster()
+  const current = selected.value && configurations.value.find((c) => c.config_id === selected.value.config_id)
+  if (current && current.status !== selected.value.status) await selectConfig(current)
+})
 </script>
 
 <style scoped>

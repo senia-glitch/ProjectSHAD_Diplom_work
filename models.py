@@ -536,3 +536,14 @@ class PdConsent(SQLModel, table=True):
         sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True))
     policy_version: int = Field(sa_column=sa.Column(sa.Integer, nullable=False))
     accepted_at: datetime = Field(sa_column=_tz())
+
+
+class OnboardingProgress(SQLModel, table=True):
+    """Прогресс пользователя по сценарию онбординга: пройден (done) или скрыт (dismissed).
+    Нет записи — сценарий не начат или сброшен кнопкой «Пройти снова»."""
+    __tablename__ = "onboarding_progress"
+    user_id: int = Field(sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True))
+    scenario_key: str = Field(sa_column=sa.Column(sa.String(64), primary_key=True))
+    state: str = Field(sa_column=sa.Column(sa.String(16), nullable=False))
+    updated_at: datetime = Field(sa_column=_tz())

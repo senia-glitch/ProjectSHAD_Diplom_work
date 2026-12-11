@@ -163,6 +163,7 @@
       </footer>
     </div>
     <ConsentGate v-if="isLoggedIn" @logout="emit('logout')" />
+    <OnboardingGuide v-if="isLoggedIn" />
   </div>
 </template>
 
@@ -175,6 +176,7 @@ import { computed, ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import NotificationPanel from './NotificationPanel.vue'
 import ConsentGate from './ConsentGate.vue'
+import OnboardingGuide from '../onboarding/OnboardingGuide.vue'
 import { UiIcon, UserAvatar } from '../../components/index.js'
 import { useChat, useNavMode, useNotifications, useTheme, useUser } from '../../composables/index.js'
 
@@ -262,6 +264,7 @@ const NAV = {
       items: [
         { to: '/admin/site', label: 'Гостевая страница', icon: 'info' },
         { to: '/blog/manage', label: 'Блог владельца', icon: 'edit' },
+        { to: '/admin/onboarding', label: 'Онбординг', icon: 'info' },
         { to: '/blog', label: 'Блоги репетиторов', icon: 'blog', exclude: ['/blog/manage'] },
       ],
     },

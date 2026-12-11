@@ -1,0 +1,280 @@
+<template>
+  <Teleport to="body">
+    <template v-if="guide && step && item">
+      <div v-if="ring" class="onb-ring" :style="ring" aria-hidden="true"></div>
+      <section
+        class="onb-card"
+        :class="[`onb-card--${place}`, { 'onb-card--dock': docked }]"
+        :style="cardStyle"
+        role="dialog"
+        aria-live="polite"
+        :aria-label="`Подсказка: ${item?.title || ''}`"
+        data-onb-card
+      >
+        <div class="onb-top">
+          <span class="onb-step">{{ item?.title || 'Подсказка' }} · шаг {{ idx + 1 }} из {{ guide.steps.length }}</span>
+          <button type="button" class="onb-x" aria-label="Закрыть подсказку" title="Закрыть" @click="close">×</button>
+        </div>
+        <div class="onb-title">{{ step.title }}</div>
+        <div class="onb-text">{{ step.text }}</div>
+        <p v-if="offRoute" class="onb-note">Этот шаг — в разделе «{{ blockTitle }}».</p>
+        <div class="onb-actions">
+          <button v-if="item?.post" type="button" class="onb-link" @click="showPost = true">Пояснение и видео</button>
+          <span class="onb-spacer"></span>
+          <button v-if="offRoute" type="button" class="btn btn--pri btn--sm" @click="router.push(step.route)">Перейти</button>
+          <template v-else>
+            <button v-if="idx > 0 && run?.replay" type="button" class="btn btn--gry btn--sm" @click="goTo(idx - 1)">Назад</button>
+            <button v-if="step.until?.check" type="button" class="btn btn--gry btn--sm" :disabled="checking" @click="pollCheck">
+              {{ checking ? 'Проверяю…' : 'Проверить' }}
+            </button>
+            <button v-if="canNext" type="button" class="btn btn--pri btn--sm" @click="advance">{{ isLast ? 'Готово' : 'Дальше' }}</button>
+          </template>
+        </div>
+      </section>
+
+      <div v-if="showPost" class="onb-post-overlay" @click.self="showPost = false">
+        <div class="onb-post" role="dialog" aria-modal="true" :aria-label="item?.title">
+          <div class="onb-post-head">
+            <h3>{{ item?.title }}</h3>
+            <button type="button" class="onb-x" aria-label="Закрыть" @click="showPost = false">×</button>
+          </div>
+          <MarkdownView :source="item?.post || ''" />
+        </div>
+      </div>
+    </template>
+  </Teleport>
+</template>
+
+<script setup>
+// Сквозной сценарий онбординга: подсвечивает элемент текущего шага и ведёт по экранам.
+// Интерфейс не блокируется — пользователь сам нажимает подсвеченное; шаг засчитывается
+// по действию (элемент появился, страница сообщила сигнал) или по данным (проверка).
+// При первом прохождении уже сделанные по данным шаги пропускаются; при повторном
+// («Пройти снова») ничего не пропускается и есть кнопка «Дальше».
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import MarkdownView from '../../components/MarkdownView.vue'
+import { useOnboarding, useUser } from '../../composables/index.js'
+import { BLOCK_ROUTES, findTarget, guideFor, stepIndex } from '../../composables/onboardingCatalog.js'
+import { toast } from '../../legacy/testing/kit.js'
+
+const CHECK_EVERY_MS = 8000
+const TICK_MS = 350
+const MISSING_TICKS = 4
+const GAP = 14
+const CARD_W = 320
+const EDGE = 12
+
+const route = useRoute()
+const router = useRouter()
+const onb = useOnboarding()
+const { userId, role } = useUser()
+
+const showPost = ref(false)
+const checking = ref(false)
+const ring = ref(null)
+const cardStyle = ref({})
+const place = ref('bottom')
+const docked = ref(true)
+
+const run = onb.run
+const guide = computed(() => (run.value ? guideFor(run.value.key) : null))
+const idx = computed(() => run.value?.step ?? 0)
+const step = computed(() => guide.value?.steps[idx.value] || null)
+const item = computed(() => (run.value ? onb.byKey(run.value.key) : null))
+const isLast = computed(() => guide.value && idx.value === guide.value.steps.length - 1)
+const canNext = computed(() => !!run.value?.replay || !!step.value?.manual)
+const offRoute = computed(() => !!step.value && route.path !== step.value.route)
+const blockTitle = computed(() => BLOCK_ROUTES[guide.value?.block]?.title || '')
+
+let token = 0
+let signalBase = 0
+let missing = 0
+let lastCheck = 0
+let scrolled = false
+
+function goTo(i) {
+  onb.goTo(i)
+}
+
+async function finish() {
+  const key = run.value.key
+  const title = item.value?.title || 'Сценарий'
+  onb.stop()
+  toast(`Готово: «${title}»`)
+  try {
+    await onb.setState(key, 'done')
+  } catch { /* прогресс не записался — сценарий останется непройденным */ }
+}
+
+function advance() {
+  if (!guide.value) return
+  if (isLast.value) finish()
+  else goTo(idx.value + 1)
+}
+
+function close() {
+  showPost.value = false
+  onb.stop()
+}
+
+async function pollCheck() {
+  const name = step.value?.until?.check
+  if (!name || checking.value) return
+  const my = token
+  checking.value = true
+  lastCheck = Date.now()
+  const ok = await onb.check(name)
+  checking.value = false
+  if (ok && my === token) {
+    onb.touchData()
+    advance()
+  }
+}
+
+async function enterStep() {
+  const my = ++token
+  missing = 0
+  scrolled = false
+  lastCheck = Date.now()
+  const st = step.value
+  if (!st) return
+  signalBase = st.until?.signal ? onb.signals.value[st.until.signal] || 0 : 0
+  if (!run.value.replay && st.skipIf && (await onb.check(st.skipIf)) && my === token) {
+    onb.touchData()
+    advance()
+  }
+}
+
+function layout(target) {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  if (!target || vw < 640) {
+    docked.value = true
+    place.value = 'dock'
+    cardStyle.value = vw < 640 ? { left: `${EDGE}px`, right: `${EDGE}px`, bottom: `${EDGE}px` } : { right: '20px', bottom: '20px', width: `${CARD_W}px` }
+    if (!target) return
+  }
+  const r = target.getBoundingClientRect()
+  ring.value = { left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px` }
+  if (vw < 640) return
+  docked.value = false
+  const h = 200
+  const space = { bottom: vh - r.bottom, top: r.top, right: vw - r.right, left: r.left }
+  const need = { bottom: h + GAP, top: h + GAP, right: CARD_W + GAP, left: CARD_W + GAP }
+  const order = [step.value.prefer || 'bottom', 'bottom', 'top', 'left', 'right']
+  const p = order.find((k) => space[k] >= need[k]) || 'dock'
+  place.value = p
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+  let left
+  let top
+  if (p === 'bottom' || p === 'top') {
+    left = clamp(r.left + r.width / 2 - CARD_W / 2, EDGE, vw - CARD_W - EDGE)
+    top = p === 'bottom' ? r.bottom + GAP : Math.max(EDGE, r.top - GAP - h)
+  } else if (p === 'left' || p === 'right') {
+    left = p === 'left' ? r.left - GAP - CARD_W : r.right + GAP
+    top = clamp(r.top + r.height / 2 - h / 2, EDGE, vh - h - EDGE)
+  } else {
+    docked.value = true
+    cardStyle.value = { right: '20px', bottom: '20px', width: `${CARD_W}px` }
+    return
+  }
+  cardStyle.value = { left: `${left}px`, top: `${top}px`, width: `${CARD_W}px` }
+}
+
+function visible(sel) {
+  const el = document.querySelector(sel)
+  if (!el) return false
+  const r = el.getBoundingClientRect()
+  return r.width > 0 || r.height > 0
+}
+
+function tick() {
+  const st = step.value
+  if (!st || !run.value || !item.value) return
+  if (offRoute.value) {
+    ring.value = null
+    layout(null)
+    return
+  }
+  const target = findTarget(st)
+  if (target && !scrolled) {
+    scrolled = true
+    const r = target.getBoundingClientRect()
+    if (r.top < 70 || r.bottom > window.innerHeight - 40) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+  if (!target) ring.value = null
+  layout(target)
+  const until = st.until || {}
+  if (until.sel && visible(until.sel)) return advance()
+  if (until.signal && (onb.signals.value[until.signal] || 0) > signalBase) return advance()
+  // При повторном прохождении данные уже есть: шаг не перескакивает сам, читается в своём темпе.
+  if (until.check && !run.value.replay && !checking.value && Date.now() - lastCheck > CHECK_EVERY_MS) pollCheck()
+  if (!run.value.replay && st.ifMissing) {
+    missing = target ? 0 : missing + 1
+    if (missing >= MISSING_TICKS) goTo(stepIndex(guide.value, st.ifMissing))
+  }
+}
+
+// Список сценариев роли — один раз на пользователя; выход прекращает проход.
+watch([userId, role], ([id, r], old) => {
+  if (old && old[0] && old[0] !== id) onb.stop()
+  onb.load(id, r)
+}, { immediate: true })
+
+watch(() => [run.value?.key, run.value?.step, run.value?.replay], () => {
+  ring.value = null
+  if (run.value) enterStep()
+}, { immediate: true })
+
+let timer = 0
+onMounted(() => {
+  timer = setInterval(tick, TICK_MS)
+})
+onBeforeUnmount(() => clearInterval(timer))
+</script>
+
+<style scoped>
+.onb-ring {
+  position: fixed; z-index: 1190; pointer-events: none;
+  border: 2px solid var(--accent); border-radius: 10px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+  animation: onb-pulse 1.8s ease-in-out infinite;
+  transition: left .15s, top .15s, width .15s, height .15s;
+}
+@keyframes onb-pulse {
+  50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 12%, transparent); }
+}
+.onb-card {
+  position: fixed; z-index: 1200;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.onb-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.onb-step { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .3px; }
+.onb-x {
+  background: none; border: none; cursor: pointer; color: var(--muted);
+  font-size: 18px; line-height: 1; padding: 0 2px;
+}
+.onb-x:hover { color: var(--text); }
+.onb-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+.onb-text { font-size: 13px; line-height: 1.5; }
+.onb-note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+.onb-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.onb-spacer { flex: 1; }
+.onb-link {
+  background: none; border: none; padding: 0; cursor: pointer;
+  color: var(--accent); font-size: 12px; text-decoration: underline;
+}
+.onb-post-overlay {
+  position: fixed; inset: 0; z-index: 1300; background: var(--overlay);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.onb-post {
+  background: var(--surface); color: var(--text); border: 1px solid var(--line-strong);
+  border-radius: 14px; padding: 16px 18px; width: min(640px, 100%); max-height: 85vh; overflow-y: auto;
+}
+.onb-post-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.onb-post-head h3 { margin: 0; font-size: 16px; }
+</style>

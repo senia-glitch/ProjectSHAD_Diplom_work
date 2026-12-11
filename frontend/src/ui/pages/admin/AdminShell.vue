@@ -61,6 +61,7 @@ const MENU = [
     items: [
       { to: '/admin/site', label: 'Гостевая страница' },
       { to: '/blog/manage', label: 'Блог владельца' },
+      { to: '/admin/onboarding', label: 'Онбординг' },
     ],
   },
   {
