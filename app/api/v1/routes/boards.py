@@ -78,9 +78,14 @@ def _client(conn: Request | WebSocket) -> str:
     return conn.client.host if conn.client else 'unknown'
 
 
+def autosave_minutes() -> int:
+    """Действующий интервал автосохранения (настройка владельца) для подсказки на доске."""
+    return max(1, round(hub.autosave_seconds / 60)) if hub.autosave_seconds else cfg.autosave_minutes
+
+
 def limits() -> dict:
     return {'maxStrokes': cfg.max_strokes, 'maxValues': cfg.max_values, 'maxPeers': cfg.max_peers,
-            'chatKeep': cfg.chat_keep, 'chatMaxChars': CHAT_MAX_CHARS, 'autosaveMinutes': cfg.autosave_minutes}
+            'chatKeep': cfg.chat_keep, 'chatMaxChars': CHAT_MAX_CHARS, 'autosaveMinutes': autosave_minutes()}
 
 
 def clean_name(value: str) -> str:

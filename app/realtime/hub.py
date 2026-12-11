@@ -2,7 +2,8 @@
 
 Доска существует в памяти, пока на ней есть участники. При входе первого участника
 она поднимается из снимка в PostgreSQL. Автосохранение записывает изменения каждые
-N минут, а также при уходе последнего участника и при остановке сервера.
+N минут (интервал задаёт владелец в админ-панели, по умолчанию BOARD_AUTOSAVE_MINUTES),
+а также при уходе последнего участника и при остановке сервера.
 
 Одна доска всегда обслуживается одним процессом. Несколько процессов делят доски
 между собой: nginx направляет все запросы доски в один процесс по hash(board_id).
@@ -229,6 +230,7 @@ class Hub:
         self.rooms: dict[str, Room] = {}
         self._loading: dict[str, asyncio.Future] = {}
         self._unloading: set[asyncio.Task] = set()
+        self.autosave_seconds: float = 0  # действующий интервал автосохранения; задаёт autosave_loop
 
     # ------------------------------------------------ жизненный цикл комнаты
 
@@ -326,20 +328,35 @@ class Hub:
         room.broadcast({'t': 'saved', 'at': result.saved_at.isoformat()})
         return True
 
-    async def autosave_loop(self, interval_seconds: float, check_seconds: float = 15):
+    async def autosave_loop(self, interval_seconds: float, check_seconds: float = 15, interval_source=None,
+                            refresh_seconds: float = 60):
+        """Сохранять изменённые доски раз в autosave_seconds.
+
+        interval_source — асинхронная функция с действующим интервалом в секундах (настройка владельца
+        в админ-панели). Она перечитывается раз в refresh_seconds; при ошибке чтения остаётся прежний интервал.
+        """
+        self.autosave_seconds = interval_seconds
+        read_at = None
         last_touch = time.monotonic()
         while True:
-            await asyncio.sleep(min(check_seconds, interval_seconds))
+            if interval_source is not None and (read_at is None or time.monotonic() - read_at >= refresh_seconds):
+                read_at = time.monotonic()
+                try:
+                    self.autosave_seconds = float(await interval_source())
+                except Exception:
+                    log.exception('autosave interval read failed')
+            interval = self.autosave_seconds
+            await asyncio.sleep(min(check_seconds, interval))
             now = time.monotonic()
             for room in list(self.rooms.values()):
-                if room.dirty and now - room.last_save >= interval_seconds:
+                if room.dirty and now - room.last_save >= interval:
                     try:
                         await self.save(room)
                     except Exception:
                         log.exception('autosave failed: %s', room.board_id)
                 elif not room.dirty:
                     room.last_save = now
-            if now - last_touch >= interval_seconds and self.rooms:
+            if now - last_touch >= interval and self.rooms:
                 last_touch = now
                 try:  # открытые без изменений доски тоже активны
                     await run('boards.touch', TouchDTO(board_ids=list(self.rooms)))

@@ -266,6 +266,7 @@ const NAV = {
       key: 'system', label: 'Система', icon: 'sliders',
       items: [
         { to: '/admin/system', label: 'Состояние', icon: 'chart' },
+        { to: '/admin/settings', label: 'Настройки', icon: 'sliders' },
         { to: '/admin/logs', label: 'Логи', icon: 'info' },
         { to: '/admin/key', label: 'Ключ входа', icon: 'key' },
       ],

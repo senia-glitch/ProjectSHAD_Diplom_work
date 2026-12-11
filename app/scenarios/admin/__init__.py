@@ -5,3 +5,4 @@ from app.scenarios.admin import tutors
 from app.scenarios.admin import admins
 from app.scenarios.admin import panel
 from app.scenarios.admin import database
+from app.scenarios.admin import settings

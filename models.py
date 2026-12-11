@@ -514,3 +514,14 @@ def get_all_schemas():
         ):
             schemas[attr.__tablename__] = attr
     return schemas
+
+
+class PlatformSetting(SQLModel, table=True):
+    """Глобальная настройка платформы, которую владелец меняет в админ-панели (ключ → JSON-значение).
+    Нет записи — действует значение по умолчанию из окружения."""
+    __tablename__ = "platform_settings"
+    key: str = Field(sa_column=sa.Column(sa.String(64), primary_key=True))
+    value: str = Field(sa_column=sa.Column(sa.Text, nullable=False))
+    updated_at: datetime = Field(sa_column=_tz())
+    updated_by: Optional[int] = Field(default=None, sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))

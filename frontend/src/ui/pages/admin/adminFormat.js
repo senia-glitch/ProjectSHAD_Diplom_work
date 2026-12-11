@@ -18,6 +18,7 @@ export const ACTION_LABELS = {
   site_block_update: 'Сайт: блок изменён',
   site_block_delete: 'Сайт: блок удалён',
   site_blocks_order: 'Сайт: порядок блоков',
+  board_settings_update: 'Настройки: автосохранение досок',
 }
 
 // Сервер хранит время в UTC без пояса: показываем в часовом поясе браузера владельца.

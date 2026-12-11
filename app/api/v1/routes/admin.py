@@ -22,6 +22,9 @@ from app.scenarios.admin.panel import (
 from app.scenarios.admin.database import (
     DbActorDTO, RowChangeDTO, RowChangeResponse, RowsDTO, RowsResponse, SqlDTO, SqlResponse, TablesResponse,
 )
+from app.scenarios.admin.settings import AdminSettingsActorDTO, BoardSettingsSaveDTO, BoardSettingsView
+from app.core.board_settings import AUTOSAVE_MAX_MINUTES, AUTOSAVE_MIN_MINUTES
+from app.realtime.hub import hub
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -239,3 +242,26 @@ class SqlBody(BaseModel):
 async def db_sql(request: Request, body: SqlBody, user: dict = Depends(get_current_user)):
     return await run("admin_db_sql", SqlDTO(
         actor_id=user["user_id"], ip=client_ip(request), sql=body.sql, write=body.write, confirm=body.confirm))
+
+
+# ---------- глобальные настройки: совместные доски ----------
+
+class BoardSettingsBody(BaseModel):
+    """autosave_minutes = null — вернуть значение по умолчанию из окружения."""
+    autosave_minutes: int | None = Field(default=None, ge=AUTOSAVE_MIN_MINUTES, le=AUTOSAVE_MAX_MINUTES)
+
+
+@router.get("/settings/boards", response_model=BoardSettingsView)
+@external_scenario("admin.board_settings", core="admin_board_settings")
+async def board_settings_get(request: Request, user: dict = Depends(get_current_user)):
+    return await run("admin_board_settings", AdminSettingsActorDTO(actor_id=user["user_id"], ip=client_ip(request)))
+
+
+@router.put("/settings/boards", response_model=BoardSettingsView)
+@external_scenario("admin.board_settings_save", core="admin_board_settings_save")
+async def board_settings_save(request: Request, body: BoardSettingsBody, user: dict = Depends(get_current_user)):
+    result = await run("admin_board_settings_save", BoardSettingsSaveDTO(
+        actor_id=user["user_id"], ip=client_ip(request), autosave_minutes=body.autosave_minutes))
+    # Этот процесс применяет интервал сразу; остальные перечитают его в течение минуты.
+    hub.autosave_seconds = result.autosave_minutes * 60
+    return result

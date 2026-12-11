@@ -71,6 +71,7 @@ export const routes = [
   { path: '/admin/site', name: 'admin-site', component: () => import('../pages/admin/site.vue'), meta: { roles: ['admin'], adminArea: true } },
   { path: '/admin/key', name: 'admin-key', component: () => import('../pages/admin/key.vue'), meta: { roles: ['admin'], adminArea: true } },
   { path: '/admin/system', name: 'admin-system', component: () => import('../pages/admin/system/index.vue'), meta: { roles: ['admin'], adminArea: true } },
+  { path: '/admin/settings', name: 'admin-settings', component: () => import('../pages/admin/settings.vue'), meta: { roles: ['admin'], adminArea: true } },
   { path: '/admin/logs', name: 'admin-logs', component: () => import('../pages/admin/logs/index.vue'), meta: { roles: ['admin'], adminArea: true } },
 ]
 

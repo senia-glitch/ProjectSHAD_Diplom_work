@@ -190,6 +190,8 @@ scenarios = [
 scenarios = [
     "admin.audit",
     "admin.block_user",
+    "admin.board_settings",
+    "admin.board_settings_save",
     "admin.dashboard",
     "admin.db_delete_row",
     "admin.db_rows",

@@ -30,6 +30,8 @@ export {
   patchDbRow as updateDbRow,
   deleteDbRow as removeDbRow,
   postDbSql as runDbSql,
+  fetchBoardSettings as loadBoardSettings,
+  putBoardSettings as saveBoardSettings,
 } from '../api/index.js'
 
 export async function removeAdminUser(userId) {

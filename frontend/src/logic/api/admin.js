@@ -26,4 +26,7 @@ export const fetchDbTables = () => apiFetch(`${A}/db/tables`)
 export const fetchDbRows = (table, params) => apiFetch(withQuery(`${A}/db/tables/${encodeURIComponent(table)}`, params))
 export const patchDbRow = (table, pk, values) => apiFetch(`${A}/db/tables/${encodeURIComponent(table)}/row`, { method: 'PATCH', body: { pk, values } })
 export const deleteDbRow = (table, pk) => apiFetch(`${A}/db/tables/${encodeURIComponent(table)}/row/delete`, { method: 'POST', body: { pk } })
+export const fetchBoardSettings = () => apiFetch(`${A}/settings/boards`)
+// autosaveMinutes = null — вернуть значение по умолчанию из окружения сервера.
+export const putBoardSettings = (autosaveMinutes) => apiFetch(`${A}/settings/boards`, { method: 'PUT', body: { autosave_minutes: autosaveMinutes } })
 export const postDbSql = ({ sql, write = false, confirm = false }) => apiFetch(`${A}/db/sql`, { method: 'POST', body: { sql, write, confirm } })

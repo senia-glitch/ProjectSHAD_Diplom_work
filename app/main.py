@@ -71,7 +71,11 @@ def build_app():
             logger.info("Roles initialized: created=%s", result.created)
             blocked = await run("admin_load_blocklist", None)
             logger.info("Blocked users loaded: %s", blocked.count)
-            tasks = [asyncio.create_task(hub.autosave_loop(board_settings.autosave_minutes * 60)),
+            async def autosave_seconds():
+                return (await run("boards.autosave_interval", None)).minutes * 60
+
+            tasks = [asyncio.create_task(hub.autosave_loop(board_settings.autosave_minutes * 60,
+                                                           interval_source=autosave_seconds)),
                      asyncio.create_task(_board_cleanup_loop()),
                      asyncio.create_task(_lesson_upkeep_loop())]
             try:

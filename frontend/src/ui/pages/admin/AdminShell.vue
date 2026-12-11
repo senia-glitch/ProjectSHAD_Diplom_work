@@ -67,6 +67,7 @@ const MENU = [
     title: 'Система',
     items: [
       { to: '/admin/system', label: 'Состояние' },
+      { to: '/admin/settings', label: 'Настройки' },
       { to: '/admin/logs', label: 'Логи' },
       { to: '/admin/key', label: 'Ключ входа' },
     ],
