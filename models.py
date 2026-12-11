@@ -525,3 +525,14 @@ class PlatformSetting(SQLModel, table=True):
     updated_at: datetime = Field(sa_column=_tz())
     updated_by: Optional[int] = Field(default=None, sa_column=sa.Column(
         sa.Integer, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))
+
+
+class PdConsent(SQLModel, table=True):
+    """Согласие пользователя на обработку персональных данных (152-ФЗ): редакция политики и момент.
+    Удаляется вместе с аккаунтом — удаление аккаунта и есть отзыв согласия."""
+    __tablename__ = "pd_consents"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True))
+    policy_version: int = Field(sa_column=sa.Column(sa.Integer, nullable=False))
+    accepted_at: datetime = Field(sa_column=_tz())

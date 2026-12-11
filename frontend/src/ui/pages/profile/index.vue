@@ -84,18 +84,41 @@
         </fieldset>
         <p class="field-hint">Меню слева показывается на экранах от 1100 px; на телефоне меню всегда компактное.</p>
       </div>
+      <div v-if="user && canManageData" id="privacy" class="profile-card profile-card--wide">
+        <h3 class="card-title">Персональные данные</h3>
+        <p class="pd-line">
+          <template v-if="consent?.accepted_version">
+            Вы дали согласие на обработку персональных данных (редакция № {{ consent.accepted_version }},
+            {{ formatConsentDate(consent.accepted_at) }}).
+          </template>
+          <template v-else-if="consent">Согласие с действующей редакцией ещё не подтверждено.</template>
+          <router-link to="/privacy">Политика обработки персональных данных</router-link>
+        </p>
+        <div class="pd-actions">
+          <button type="button" class="btn btn--gry" :disabled="!!pdBusy" @click="downloadMyData">
+            {{ pdBusy === 'export' ? 'Готовим файл…' : 'Скачать мои данные (JSON)' }}
+          </button>
+          <button type="button" class="btn btn--danger" :disabled="!!pdBusy" @click="deleteAccount">
+            {{ pdBusy === 'delete' ? 'Удаление…' : 'Удалить аккаунт и отозвать согласие' }}
+          </button>
+        </div>
+        <p class="field-hint">Удаление необратимо: аккаунт, уроки, задания, сообщения и материалы удаляются сразу,
+          из резервных копий — не позднее 30 дней.</p>
+        <div v-if="pdError" class="server-error" role="alert">{{ pdError }}</div>
+      </div>
     </div>
   </MainLayout>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import ProfileTour from './ProfileTour.vue'
 import { useUser, useLogout } from '../../composables/index.js'
 import { UserAvatar } from '../../components/index.js'
 import { NAV_MODES, scheduleTypeFromNavMode, useNavMode } from '../../composables/index.js'
-import { loadMyProfile, saveMyProfile, saveTutorSettings } from '../../../logic/actions/index.js'
+import { deleteMyAccount, loadConsentStatus, loadMyDataExport, loadMyProfile, saveMyProfile, saveTutorSettings } from '../../../logic/actions/index.js'
+import { askConfirm } from '../../legacy/testing/kit.js'
 import { useAuthStore } from '../../../logic/store/index.js'
 import { logError } from '../../../logic/logger/index.js'
 
@@ -123,6 +146,67 @@ const serverError = ref('')
 const successMsg = ref('')
 const loadError = ref('')
 
+// ----- Персональные данные (152-ФЗ): согласие, выгрузка, отзыв согласия удалением аккаунта -----
+const canManageData = computed(() => role.value === 'student' || role.value === 'tutor')
+const consent = ref(null)
+const pdBusy = ref('')
+const pdError = ref('')
+
+function formatConsentDate(value) {
+  if (!value) return ''
+  const text = String(value)
+  const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text : text + 'Z')
+  return Number.isNaN(date.getTime()) ? text : date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+async function loadConsent() {
+  if (!canManageData.value) return
+  try {
+    consent.value = await loadConsentStatus()
+  } catch (e) {
+    logError('profile', 'consent:error', { error: e.message })
+  }
+}
+
+async function downloadMyData() {
+  pdBusy.value = 'export'
+  pdError.value = ''
+  try {
+    const data = await loadMyDataExport()
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `shad-moi-dannye-${new Date().toISOString().slice(0, 10)}.json`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (e) {
+    pdError.value = e.message || 'Не удалось выгрузить данные'
+  } finally {
+    pdBusy.value = ''
+  }
+}
+
+async function deleteAccount() {
+  const ok = await askConfirm(
+    'Удалить аккаунт?',
+    'Это отзыв согласия на обработку персональных данных. Аккаунт и все связанные данные будут удалены без возможности восстановления. Перед удалением можно скачать свои данные.',
+    { okText: 'Удалить аккаунт', danger: true },
+  )
+  if (!ok) return
+  pdBusy.value = 'delete'
+  pdError.value = ''
+  try {
+    await deleteMyAccount()
+    window.location.href = '/'
+  } catch (e) {
+    pdError.value = e.message || 'Не удалось удалить аккаунт'
+    pdBusy.value = ''
+  }
+}
+
 onMounted(async () => {
   loadError.value = ''
   try {
@@ -135,6 +219,7 @@ onMounted(async () => {
     loadError.value = e.status ? 'Не удалось загрузить профиль' : 'Сеть'
     logError('profile', 'mounted:error', { error: e.message })
   }
+  loadConsent()
 })
 
 function validate() {
@@ -217,6 +302,9 @@ async function handleUpdate() {
 .avatar-row input { flex: 1; min-width: 0; }
 .field-hint { font-size: 12px; color: var(--muted); }
 .profile-card--wide { grid-column: 2; }
+.pd-line { margin: 0 0 12px; font-size: 13px; line-height: 1.5; }
+.pd-line a { margin-left: 4px; }
+.pd-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .nav-modes { border: 0; padding: 0; margin: 0 0 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .nav-mode { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 .nav-mode.on { border-color: var(--accent); background: var(--accent-soft); }

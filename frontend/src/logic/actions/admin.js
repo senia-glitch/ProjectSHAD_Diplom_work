@@ -32,6 +32,8 @@ export {
   postDbSql as runDbSql,
   fetchBoardSettings as loadBoardSettings,
   putBoardSettings as saveBoardSettings,
+  fetchPrivacySettings as loadPrivacySettings,
+  putPrivacySettings as savePrivacySettings,
 } from '../api/index.js'
 
 export async function removeAdminUser(userId) {

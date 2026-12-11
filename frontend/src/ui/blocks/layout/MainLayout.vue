@@ -157,10 +157,12 @@
             <router-link v-if="isLoggedIn" to="/blog">Блог</router-link>
             <router-link to="/how-it-works">Как это работает</router-link>
             <router-link to="/faq">Вопросы</router-link>
+            <router-link to="/privacy">Политика обработки данных</router-link>
           </nav>
         </div>
       </footer>
     </div>
+    <ConsentGate v-if="isLoggedIn" @logout="emit('logout')" />
   </div>
 </template>
 
@@ -172,6 +174,7 @@
 import { computed, ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import NotificationPanel from './NotificationPanel.vue'
+import ConsentGate from './ConsentGate.vue'
 import { UiIcon, UserAvatar } from '../../components/index.js'
 import { useChat, useNavMode, useNotifications, useTheme, useUser } from '../../composables/index.js'
 

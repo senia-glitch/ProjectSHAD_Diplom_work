@@ -8,6 +8,8 @@ from app.api.v1.dependencies import get_current_user
 from app.scenarios.site.blocks import (ActorDTO, BlockInput, BlockList, BlockRefDTO, Done, OrderDTO, SaveBlockDTO,
                                       SiteBlock)
 
+from app.scenarios.site.privacy import Operator, PolicyState, PrivacyActorDTO, PrivacyPolicy, PrivacySaveDTO
+
 router = APIRouter(tags=['site'])
 
 
@@ -55,3 +57,29 @@ class OrderBody(BaseModel):
 @external_scenario('admin.site_blocks_order', core='admin_site_blocks_order')
 async def order_blocks(request: Request, body: OrderBody, user: dict = Depends(get_current_user)):
     return await run('admin_site_blocks_order', OrderDTO(actor_id=user['user_id'], ip=_ip(request), ids=body.ids))
+
+
+# ---------- политика обработки персональных данных (152-ФЗ) ----------
+
+@router.get('/site/privacy', response_model=PrivacyPolicy)
+@external_scenario('site.privacy', core='site.privacy')
+async def privacy_policy():
+    return await run('site.privacy', None)
+
+
+class PrivacyBody(BaseModel):
+    operator: Operator
+    new_edition: bool = False
+
+
+@router.get('/admin/settings/privacy', response_model=PolicyState)
+@external_scenario('admin.privacy_settings', core='admin_privacy_settings')
+async def admin_privacy(request: Request, user: dict = Depends(get_current_user)):
+    return await run('admin_privacy_settings', PrivacyActorDTO(actor_id=user['user_id'], ip=_ip(request)))
+
+
+@router.put('/admin/settings/privacy', response_model=PolicyState)
+@external_scenario('admin.privacy_settings_save', core='admin_privacy_settings_save')
+async def admin_privacy_save(request: Request, body: PrivacyBody, user: dict = Depends(get_current_user)):
+    return await run('admin_privacy_settings_save', PrivacySaveDTO(
+        actor_id=user['user_id'], ip=_ip(request), operator=body.operator, new_edition=body.new_edition))

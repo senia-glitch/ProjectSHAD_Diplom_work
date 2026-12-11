@@ -43,7 +43,10 @@ class AuthStubDB:
     async def read(self, table, rid):
         return dict(self.user) if rid == self.user.get("id") else None
 
-    async def query(self, sql, params):
+    async def query(self, sql, params, **kwargs):
+        if sql.startswith("INSERT INTO pd_consents"):
+            self.consents = getattr(self, "consents", []) + [(params["u"], params["v"])]
+            return [{"id": len(self.consents)}]
         if '"roles"' in sql:
             return [{"id": 1, "name": "student"}]
         if '"users"' in sql and "username" in sql:
@@ -120,11 +123,20 @@ def test_register_writes_session_store():
     sc = RegisterUserScenario(db=db, metrics=M())
     res = run(sc.execute(RegisterUserDTO(
         role="student", username="user1", password="12345678",
-        full_name="U", email="u@x.ru",
+        full_name="U", email="u@x.ru", pd_consent=True,
     )))
     stored = db.user["refresh_token"]
     assert stored.startswith("[")
     assert hash_refresh_token(res.refresh_token) in json.loads(stored)
+    assert db.consents == [(res.user_id, 1)]  # согласие с действующей редакцией политики записано
+
+
+def test_register_requires_pd_consent():
+    db = AuthStubDB({**RAW_USER, "refresh_token": None})
+    with pytest.raises(ValidationError, match="согласие"):
+        run(RegisterUserScenario(db=db, metrics=M()).execute(RegisterUserDTO(
+            role="student", username="user1", password="12345678", full_name="U", email="u@x.ru")))
+    assert not getattr(db, "consents", [])
 
 
 def test_refresh_rotates_own_session_keeps_other():

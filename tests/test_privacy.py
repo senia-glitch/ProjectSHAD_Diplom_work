@@ -1,0 +1,189 @@
+# 152-ФЗ: политика обработки ПД, согласие при регистрации и при новой редакции, выгрузка данных.
+import asyncio
+import json
+import os
+import secrets
+import sys
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pytest
+from pydantic import ValidationError
+
+from app.scenarios.site.privacy import (FIRST_EDITION, NOT_SET, PRIVACY_KEY, Operator, current_policy,
+                                        render_policy)
+
+
+class SettingsDB:
+    def __init__(self, value=None):
+        self.value = value
+
+    async def query(self, sql, params, **kw):
+        assert sql.startswith('SELECT value FROM platform_settings') and params['k'] == PRIVACY_KEY
+        return [{'value': self.value}] if self.value is not None else []
+
+
+def policy(value=None):
+    return asyncio.run(current_policy(SettingsDB(value)))
+
+
+def test_default_policy_is_first_edition_without_operator():
+    state = policy()
+    assert state.version == 1 and state.edition_date == FIRST_EDITION and state.configured is False
+    text = render_policy(state)
+    assert '{{' not in text and NOT_SET in text and 'Редакция № 1 от 11.12.2026' in text
+    assert '152-ФЗ' in text and 'Скачать мои данные' in text
+
+
+def test_configured_operator_is_rendered():
+    stored = json.dumps({'operator': {'name': 'ИП Иванов И. И.', 'inn': '770000000000', 'address': 'Москва',
+                                      'email': 'pd@example.test'}, 'version': 3, 'edition_date': '2027-01-10'})
+    state = policy(stored)
+    assert state.version == 3 and state.edition_date == date(2027, 1, 10) and state.configured is True
+    text = render_policy(state)
+    assert 'ИП Иванов И. И.' in text and 'pd@example.test' in text and 'Редакция № 3 от 10.01.2027' in text
+
+
+def test_broken_settings_fall_back_to_defaults():
+    for stored in ('not json', json.dumps({'version': 'x'}), json.dumps({'operator': {'email': 'bad'}})):
+        state = policy(stored)
+        assert state.version >= 1 and isinstance(state.operator, Operator)
+
+
+def test_operator_validation():
+    assert Operator(name='  ООО   «Ромашка» ').name == 'ООО «Ромашка»'
+    with pytest.raises(ValidationError):
+        Operator(email='not-an-email')
+
+
+# ---------- сквозной сценарий на PostgreSQL (отдельная TEST_DB_URL) ----------
+
+@pytest.mark.integration
+@pytest.mark.skipif(os.getenv('SHAD_RUN_DB_TESTS') != '1', reason='Set SHAD_RUN_DB_TESTS=1')
+def test_personal_data_on_postgresql(monkeypatch, tmp_path):
+    from sqlalchemy import create_engine, text
+
+    from scripts.db_config import select_database
+    from scripts.migrate import migrate
+    for name in ('DB_URL', 'DB_URL_ASYNC'):
+        monkeypatch.delenv(name, raising=False)
+    url = select_database(test=True)
+    migrate()
+    from core.scenario_registry import ScenarioRegistry
+    from core.utils.security import hash_password
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.utils import frontend_log
+    from app.utils.admin_audit import hash_admin_key, new_admin_key
+    monkeypatch.setattr(ScenarioRegistry, '_scenarios', dict(ScenarioRegistry._scenarios))
+    monkeypatch.setattr(frontend_log, 'LOG_FILE', tmp_path / 'frontend.log')
+    suffix, key, password = secrets.token_hex(5), new_admin_key(), secrets.token_hex(12)
+    engine = create_engine(url, hide_parameters=True)
+    with engine.begin() as db:
+        saved = db.execute(text('SELECT value FROM platform_settings WHERE key = :k'), {'k': PRIVACY_KEY}).scalar()
+    admin_id, created = None, []
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        def request(method, path, token=None, body=None, status=200):
+            headers = {'Authorization': 'Bearer ' + token} if token else {}
+            response = client.request(method, '/api/v1' + path, headers=headers, json=body)
+            assert response.status_code == status, (method, path, response.status_code, response.text)
+            return response.json() if response.content else None
+
+        def register(role, name, consent=True, status=200):
+            body = {'role': role, 'username': f'pd_{suffix}_{name}', 'password': password,
+                    'full_name': f'ПД {name}', 'email': f'pd_{suffix}_{name}@example.test'}
+            if consent is not None:
+                body['pd_consent'] = consent
+            account = request('POST', '/users/register', body=body, status=status)
+            if status == 200:
+                created.append(account)
+            return account
+
+        try:
+            with engine.begin() as db:
+                db.execute(text('DELETE FROM platform_settings WHERE key = :k'), {'k': PRIVACY_KEY})
+                role = db.execute(text("SELECT id FROM roles WHERE name = 'admin'")).scalar_one()
+                admin_id = db.execute(text(
+                    'INSERT INTO users (role_id, username, personal_number, password_hash, full_name, email, created_at) '
+                    'VALUES (:r, :u, :pn, :ph, :n, :e, now()) RETURNING id'),
+                    {'r': role, 'u': f'pdadm_{suffix}', 'pn': suffix, 'n': 'ПД Владелец',
+                     'ph': asyncio.run(hash_password(secrets.token_urlsafe(16))), 'e': f'pdadm_{suffix}@example.test'}
+                ).scalar_one()
+                db.execute(text('INSERT INTO admins (user_id, key_hash, key_created_at) VALUES (:id, :h, now())'),
+                           {'id': admin_id, 'h': hash_admin_key(key)})
+            admin = request('POST', '/auth/admin-key', body={'key': key})['access_token']
+
+            # Политика открыта гостям; без согласия аккаунт не создаётся.
+            public = request('GET', '/site/privacy')
+            assert public['version'] == 1 and public['configured'] is False and '152-ФЗ' in public['text']
+            register('student', 'nocons', consent=None, status=422)
+            register('student', 'refused', consent=False, status=422)
+            with engine.begin() as db:
+                assert db.execute(text('SELECT count(*) FROM users WHERE username LIKE :u'),
+                                  {'u': f'pd_{suffix}_%'}).scalar() == 0
+
+            student, tutor = register('student', 'student'), register('tutor', 'tutor')
+            st, tt = student['access_token'], tutor['access_token']
+            status = request('GET', '/users/me/consent', st)
+            assert status['required'] is False and status['accepted_version'] == 1 and status['accepted_at']
+            request('GET', '/users/me/consent', admin, status=403)  # администратор — сам оператор
+
+            # Реквизиты оператора — только владелец.
+            operator = {'name': 'ИП Тестов Т. Т.', 'inn': '770000000001', 'address': 'г. Москва',
+                        'email': 'pd@example.test'}
+            request('GET', '/admin/settings/privacy', tt, status=403)
+            request('PUT', '/admin/settings/privacy', st, {'operator': operator}, status=403)
+            request('PUT', '/admin/settings/privacy', admin, {'operator': {**operator, 'email': 'bad'}}, status=422)
+            same = request('PUT', '/admin/settings/privacy', admin, {'operator': operator})
+            assert same['version'] == 1 and same['configured'] is True
+            assert request('GET', '/users/me/consent', st)['required'] is False  # реквизиты без новой редакции
+            assert 'ИП Тестов Т. Т.' in request('GET', '/site/privacy')['text']
+
+            # Новая редакция: согласие нужно подтвердить заново, устаревшая версия отклоняется.
+            edition = request('PUT', '/admin/settings/privacy', admin, {'operator': operator, 'new_edition': True})
+            assert edition['version'] == 2
+            status = request('GET', '/users/me/consent', st)
+            assert status['required'] is True and status['current_version'] == 2 and status['accepted_version'] == 1
+            request('POST', '/users/me/consent', st, {'version': 1}, status=409)
+            accepted = request('POST', '/users/me/consent', st, {'version': 2})
+            assert accepted['required'] is False and accepted['accepted_version'] == 2
+            request('POST', '/users/me/consent', st, {'version': 2})  # повтор не плодит записи
+            assert request('GET', '/users/me/consent', tt)['required'] is True  # репетитор ещё не подтвердил
+            audit = request('GET', '/admin/audit?action=privacy_policy_update', admin)['items']
+            assert len([a for a in audit if a['admin'] == f'pdadm_{suffix}']) == 2
+
+            # Выгрузка: только свои данные, без секретов.
+            exported = request('GET', '/users/me/export', st)
+            assert exported['account']['username'] == f'pd_{suffix}_student'
+            assert 'password_hash' not in exported['account'] and 'refresh_token' not in exported['account']
+            assert [c['policy_version'] for c in exported['sections']['pd_consents']] == [1, 2]
+            assert exported['sections']['settings'] and exported['policy_version'] == 2
+            tutor_export = request('GET', '/users/me/export', tt)
+            assert tutor_export['account']['role'] == 'tutor' and 'lessons' in tutor_export['sections']
+            request('GET', '/users/me/export', status=401)
+
+            # Отзыв согласия — удаление аккаунта: журнал согласий удаляется вместе с ним.
+            sid = student['user_id']
+            request('POST', '/users/me/delete', st, {})
+            created.remove(student)
+            with engine.begin() as db:
+                assert db.execute(text('SELECT count(*) FROM pd_consents WHERE user_id = :u'), {'u': sid}).scalar() == 0
+        finally:
+            with engine.begin() as db:
+                if saved is None:
+                    db.execute(text('DELETE FROM platform_settings WHERE key = :k'), {'k': PRIVACY_KEY})
+                else:
+                    db.execute(text('UPDATE platform_settings SET value = :v WHERE key = :k'),
+                               {'k': PRIVACY_KEY, 'v': saved})
+                if admin_id:
+                    db.execute(text('DELETE FROM admin_audit WHERE admin_user_id = :id'), {'id': admin_id})
+                    db.execute(text('DELETE FROM admins WHERE user_id = :id'), {'id': admin_id})
+                    db.execute(text('DELETE FROM users WHERE id = :id'), {'id': admin_id})
+            engine.dispose()
+            for account in created:
+                client.post('/api/v1/users/me/delete', headers={'Authorization': 'Bearer ' + account['access_token']},
+                            json={})

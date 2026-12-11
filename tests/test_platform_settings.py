@@ -150,7 +150,7 @@ def test_board_settings_on_postgresql(monkeypatch, tmp_path):
             assert response.status_code == status, (method, path, response.status_code, response.text)
             return response.json() if response.content else None
 
-        tutor = request('POST', '/users/register', body={
+        tutor = request('POST', '/users/register', body={'pd_consent': True, 
             'role': 'tutor', 'username': f'set_{suffix}', 'password': secrets.token_hex(12),
             'full_name': 'Настройки Репетитор', 'email': f'set_{suffix}@example.test'})
         try:

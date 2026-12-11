@@ -6,6 +6,10 @@ import {
   postRefresh,
   postLogout,
   postRegister,
+  postDeleteMe,
+  getMyConsent,
+  postMyConsent,
+  getMyDataExport,
   getMe,
   registerTokenProvider,
   registerRefreshHandler,
@@ -94,11 +98,11 @@ export async function loginUser({ username, password }) {
   return data
 }
 
-export async function registerUser({ role, username, password, fullName, email }) {
+export async function registerUser({ role, username, password, fullName, email, pdConsent }) {
   // Регистрация сразу создаёт сессию: бэк возвращает токены, повторный логин не нужен.
   // Личный пояс по умолчанию — пояс браузера; потом меняется в настройках.
   const timezoneOffset = Math.max(-12, Math.min(14, Math.round(-new Date().getTimezoneOffset() / 60)))
-  const data = await postRegister({ role, username, password, fullName, email, timezoneOffset })
+  const data = await postRegister({ role, username, password, fullName, email, timezoneOffset, pdConsent })
   persistSession({
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
@@ -168,4 +172,16 @@ export async function loginAdminWithKey(key) {
     // Профиль догрузится при восстановлении сессии.
   }
   return data
+}
+
+// ----- Персональные данные (152-ФЗ) -----
+// Согласие с действующей редакцией политики: ученик и репетитор подтверждают новую редакцию.
+export const loadConsentStatus = () => getMyConsent()
+export const acceptConsent = (version) => postMyConsent(version)
+export const loadMyDataExport = () => getMyDataExport()
+
+// Отзыв согласия = удаление аккаунта: сервер удаляет данные, локальная сессия очищается.
+export async function deleteMyAccount() {
+  await postDeleteMe()
+  clearPersistedSession()
 }

@@ -124,7 +124,7 @@ def test_roadmap_on_postgresql(monkeypatch, tmp_path):
             return response.json() if response.content else None
 
         def register(role, name):
-            account = request("POST", "/users/register", body={
+            account = request("POST", "/users/register", body={"pd_consent": True, 
                 "role": role, "username": f"map_{suffix}_{name}", "password": password,
                 "full_name": f"Карта {name}", "email": f"{suffix}_{name}@example.test"})
             created.append(account)

@@ -7,6 +7,8 @@ from app.scenarios.users.delete_me import DeleteMeDTO, DeleteMeResponse
 from app.scenarios.users.get_me import GetMeDTO, GetMeResponse
 from app.scenarios.users.register import RegisterUserDTO, RegisterUserResponse
 from app.scenarios.users.update_me import UpdateMeDTO, UpdateMeResponse
+from app.scenarios.users.privacy import ConsentAcceptDTO, ConsentStatus, MeDTO, PersonalDataExport
+from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -58,3 +60,28 @@ async def delete_me(
 ):
     dto.access_token = authorization.split(" ")[1]
     return await run("delete_me", dto)
+
+
+# ---------- персональные данные (152-ФЗ) ----------
+
+class ConsentBody(BaseModel):
+    version: int = Field(gt=0)
+
+
+@router.get("/me/consent", response_model=ConsentStatus)
+@external_scenario("users.consent_status", core="users.consent_status")
+async def consent_status(current_user: dict = Depends(get_current_user)):
+    return await run("users.consent_status", MeDTO(me_id=current_user["user_id"], role=current_user["role"]))
+
+
+@router.post("/me/consent", response_model=ConsentStatus)
+@external_scenario("users.consent_accept", core="users.consent_accept")
+async def consent_accept(body: ConsentBody, current_user: dict = Depends(get_current_user)):
+    return await run("users.consent_accept", ConsentAcceptDTO(
+        me_id=current_user["user_id"], role=current_user["role"], version=body.version))
+
+
+@router.get("/me/export", response_model=PersonalDataExport)
+@external_scenario("users.export_me", core="users.export_me")
+async def export_me(current_user: dict = Depends(get_current_user)):
+    return await run("users.export_me", MeDTO(me_id=current_user["user_id"], role=current_user["role"]))

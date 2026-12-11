@@ -34,9 +34,9 @@ def call(method, path, body=None, token=None, params=None):
         return e.code, payload
 
 
-tutor = call("POST", "/users/register", {"role": "tutor", "username": f"lnk_tutor_{SFX}",
+tutor = call("POST", "/users/register", {"pd_consent": True, "role": "tutor", "username": f"lnk_tutor_{SFX}",
     "password": "password123", "full_name": "Lnk Tutor", "email": f"lnk_tutor_{SFX}@t.t"})
-student = call("POST", "/users/register", {"role": "student", "username": f"lnk_stud_{SFX}",
+student = call("POST", "/users/register", {"pd_consent": True, "role": "student", "username": f"lnk_stud_{SFX}",
     "password": "password123", "full_name": "Lnk Student", "email": f"lnk_stud_{SFX}@t.t"})
 ttok, stok = tutor[1]["access_token"], student[1]["access_token"]
 tutor_uid = call("GET", "/users/me", token=ttok)[1]["user_id"]

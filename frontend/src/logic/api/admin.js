@@ -29,4 +29,6 @@ export const deleteDbRow = (table, pk) => apiFetch(`${A}/db/tables/${encodeURICo
 export const fetchBoardSettings = () => apiFetch(`${A}/settings/boards`)
 // autosaveMinutes = null — вернуть значение по умолчанию из окружения сервера.
 export const putBoardSettings = (autosaveMinutes) => apiFetch(`${A}/settings/boards`, { method: 'PUT', body: { autosave_minutes: autosaveMinutes } })
+export const fetchPrivacySettings = () => apiFetch(`${A}/settings/privacy`)
+export const putPrivacySettings = (operator, newEdition) => apiFetch(`${A}/settings/privacy`, { method: 'PUT', body: { operator, new_edition: newEdition === true } })
 export const postDbSql = ({ sql, write = false, confirm = false }) => apiFetch(`${A}/db/sql`, { method: 'POST', body: { sql, write, confirm } })

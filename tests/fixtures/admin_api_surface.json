@@ -145,5 +145,19 @@
     "action": "admin.board_settings_save",
     "response": "BoardSettingsView",
     "scenario": "admin_board_settings_save"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/admin/settings/privacy",
+    "action": "admin.privacy_settings",
+    "response": "PolicyState",
+    "scenario": "admin_privacy_settings"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/admin/settings/privacy",
+    "action": "admin.privacy_settings_save",
+    "response": "PolicyState",
+    "scenario": "admin_privacy_settings_save"
   }
 ]

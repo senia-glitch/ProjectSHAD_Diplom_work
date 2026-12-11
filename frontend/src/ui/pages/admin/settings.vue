@@ -35,15 +35,50 @@
       </form>
       <div v-if="error" class="notice error" role="alert">{{ error }}</div>
     </section>
+
+    <section class="panel stack-sm">
+      <h3>Персональные данные — оператор и политика</h3>
+      <p class="muted">Реквизиты подставляются в <router-link to="/privacy">политику обработки персональных данных</router-link>
+        (152-ФЗ), которую видят гости и пользователи. Действует редакция № {{ privacy?.version ?? '…' }}
+        <template v-if="privacy">от {{ formatDate(privacy.edition_date) }}</template>.</p>
+      <div v-if="privacy && !privacy.configured" class="notice" role="status">
+        Укажите наименование оператора и почту для обращений: без них в политике стоит «[не указано]».
+      </div>
+      <div v-if="privacyLoading" class="muted">Загрузка…</div>
+      <form v-else-if="privacy" class="stack-sm" @submit.prevent="savePrivacy" @input="privacyError = ''">
+        <label class="field field--wide">Оператор (ФИО индивидуального предпринимателя или организация)
+          <input v-model.trim="operator.name" type="text" maxlength="300" placeholder="ИП Иванов Иван Иванович" />
+        </label>
+        <label class="field field--wide">ИНН / ОГРН (ОГРНИП)
+          <input v-model.trim="operator.inn" type="text" maxlength="100" />
+        </label>
+        <label class="field field--wide">Адрес
+          <input v-model.trim="operator.address" type="text" maxlength="500" />
+        </label>
+        <label class="field field--wide">Почта для обращений по персональным данным
+          <input v-model.trim="operator.email" type="email" maxlength="255" placeholder="pd@example.ru" />
+        </label>
+        <label class="check">
+          <input v-model="newEdition" type="checkbox" />
+          Выпустить новую редакцию (№ {{ privacy.version + 1 }}): все ученики и репетиторы подтвердят согласие заново
+        </label>
+        <div class="row actions">
+          <button type="submit" class="btn primary" :disabled="privacyBusy || !privacyChanged">
+            {{ privacyBusy ? 'Сохранение…' : newEdition ? 'Сохранить и выпустить редакцию' : 'Сохранить' }}
+          </button>
+        </div>
+      </form>
+      <div v-if="privacyError" class="notice error" role="alert">{{ privacyError }}</div>
+    </section>
   </AdminShell>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AdminShell from './AdminShell.vue'
 import { formatLocalDateTime } from './adminFormat.js'
-import { loadBoardSettings, saveBoardSettings } from '../../../logic/actions/index.js'
-import { toast } from '../../legacy/testing/kit.js'
+import { loadBoardSettings, loadPrivacySettings, saveBoardSettings, savePrivacySettings } from '../../../logic/actions/index.js'
+import { askConfirm, toast } from '../../legacy/testing/kit.js'
 
 const settings = ref(null)
 const minutes = ref(null)
@@ -89,15 +124,62 @@ function reset() {
   submit(null, 'Восстановлен интервал по умолчанию')
 }
 
+// ----- Оператор персональных данных и редакция политики -----
+const privacy = ref(null)
+const operator = reactive({ name: '', inn: '', address: '', email: '' })
+const newEdition = ref(false)
+const privacyLoading = ref(true)
+const privacyBusy = ref(false)
+const privacyError = ref('')
+
+const privacyChanged = computed(() => {
+  const p = privacy.value
+  if (!p) return false
+  return newEdition.value || Object.keys(operator).some((k) => operator[k] !== (p.operator[k] || ''))
+})
+
+function applyPrivacy(data) {
+  privacy.value = data
+  Object.assign(operator, { name: '', inn: '', address: '', email: '' }, data.operator)
+  newEdition.value = false
+}
+
+function formatDate(value) {
+  const [y, m, d] = String(value || '').split('-')
+  return d ? `${d}.${m}.${y}` : ''
+}
+
+async function savePrivacy() {
+  if (operator.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(operator.email)) {
+    privacyError.value = 'Некорректная почта для обращений'
+    return
+  }
+  if (newEdition.value) {
+    const ok = await askConfirm('Выпустить новую редакцию?', 'Все ученики и репетиторы при следующем входе увидят окно с просьбой подтвердить согласие с новой редакцией политики.', { okText: 'Выпустить' })
+    if (!ok) return
+  }
+  privacyBusy.value = true
+  privacyError.value = ''
+  try {
+    const edition = newEdition.value
+    applyPrivacy(await savePrivacySettings({ ...operator }, edition))
+    toast(edition ? `Выпущена редакция № ${privacy.value.version}` : 'Реквизиты оператора сохранены')
+  } catch (e) {
+    privacyError.value = e.message || 'Не удалось сохранить реквизиты'
+  } finally {
+    privacyBusy.value = false
+  }
+}
+
 onMounted(async () => {
   document.title = 'Настройки · SHAD'
-  try {
-    apply(await loadBoardSettings())
-  } catch (e) {
-    error.value = e.message || 'Не удалось загрузить настройки'
-  } finally {
-    loading.value = false
-  }
+  const [boards, pd] = await Promise.allSettled([loadBoardSettings(), loadPrivacySettings()])
+  if (boards.status === 'fulfilled') apply(boards.value)
+  else error.value = boards.reason?.message || 'Не удалось загрузить настройки'
+  loading.value = false
+  if (pd.status === 'fulfilled') applyPrivacy(pd.value)
+  else privacyError.value = pd.reason?.message || 'Не удалось загрузить реквизиты оператора'
+  privacyLoading.value = false
 })
 </script>
 
@@ -105,6 +187,8 @@ onMounted(async () => {
 .panel { margin-bottom: 16px; }
 .panel h3 { margin: 0; font-size: 15px; }
 .field { display: flex; flex-direction: column; gap: 6px; max-width: 280px; }
+.field--wide { max-width: 560px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
 .actions { gap: 8px; flex-wrap: wrap; }
 .small { font-size: 12px; margin: 0; }
 </style>

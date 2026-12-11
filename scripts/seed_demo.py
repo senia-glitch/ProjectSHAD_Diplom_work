@@ -46,7 +46,7 @@ def main():
         info = ACCOUNTS[role]
         response = client.post("/auth/login", json={"username": info["username"], "password": PASSWORD})
         if response.status_code != 200:
-            response = client.post("/users/register", json={"role": role, "password": PASSWORD, **info})
+            response = client.post("/users/register", json={"pd_consent": True, "role": role, "password": PASSWORD, **info})
             response.raise_for_status()
         data = response.json()
         return {"id": data["user_id"], "headers": {"Authorization": "Bearer " + data["access_token"]}}

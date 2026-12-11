@@ -376,5 +376,33 @@
     "action": "roadmap.homework_undo",
     "response": "Card",
     "scenario": "roadmap.homework_undo"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/site/privacy",
+    "action": "site.privacy",
+    "response": "PrivacyPolicy",
+    "scenario": "site.privacy"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/users/me/consent",
+    "action": "users.consent_status",
+    "response": "ConsentStatus",
+    "scenario": "users.consent_status"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/users/me/consent",
+    "action": "users.consent_accept",
+    "response": "ConsentStatus",
+    "scenario": "users.consent_accept"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/users/me/export",
+    "action": "users.export_me",
+    "response": "PersonalDataExport",
+    "scenario": "users.export_me"
   }
 ]

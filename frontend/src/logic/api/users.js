@@ -1,10 +1,10 @@
 // Пользователь: регистрация и собственный профиль.
 import { apiFetch } from './client.js'
 
-export function postRegister({ role, username, password, fullName, email, timezoneOffset }) {
+export function postRegister({ role, username, password, fullName, email, timezoneOffset, pdConsent }) {
   return apiFetch('/api/v1/users/register', {
     method: 'POST',
-    body: { role, username, password, full_name: fullName, email, timezone_offset: timezoneOffset ?? 0 },
+    body: { role, username, password, full_name: fullName, email, timezone_offset: timezoneOffset ?? 0, pd_consent: pdConsent === true },
     auth: false,
     retry: false,
   })
@@ -17,3 +17,9 @@ export function getMe() {
 export function patchMe(patch) {
   return apiFetch('/api/v1/users/me', { method: 'PATCH', body: patch })
 }
+
+// ----- Персональные данные (152-ФЗ) -----
+export const getMyConsent = () => apiFetch('/api/v1/users/me/consent')
+export const postMyConsent = (version) => apiFetch('/api/v1/users/me/consent', { method: 'POST', body: { version }, retry: false })
+export const getMyDataExport = () => apiFetch('/api/v1/users/me/export')
+export const postDeleteMe = () => apiFetch('/api/v1/users/me/delete', { method: 'POST', body: {}, retry: false })

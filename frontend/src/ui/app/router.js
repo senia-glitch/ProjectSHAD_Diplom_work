@@ -13,6 +13,7 @@ export const routes = [
   { path: '/', name: 'home', component: () => import('../pages/home/index.vue'), meta: { public: true, optionalAuth: true } },
   { path: '/how-it-works', name: 'how-it-works', component: () => import('../pages/how-it-works/index.vue'), meta: { public: true } },
   { path: '/for-tutors', name: 'for-tutors', component: () => import('../pages/for-tutors/index.vue'), meta: { public: true } },
+  { path: '/privacy', name: 'privacy', component: () => import('../pages/privacy/index.vue'), meta: { public: true } },
   { path: '/faq', name: 'faq', component: () => import('../pages/faq/index.vue'), meta: { public: true } },
   { path: '/profile', name: 'profile', component: () => import('../pages/profile/index.vue') },
   { path: '/notifications', name: 'notifications', component: () => import('../pages/notifications/index.vue') },

@@ -25,13 +25,13 @@ print("=" * 60)
 print("  1. AUTH")
 print("=" * 60)
 
-r = requests.post(f"{BASE}/users/register", json={
+r = requests.post(f"{BASE}/users/register", json={"pd_consent": True,
     "username": f"ts{uid}", "password": "testpass123",
     "full_name": "Stud", "email": f"s{uid}@t.com", "role": "student"
 }, timeout=10)
 check("register student", r.status_code == 200, f"{r.status_code} {r.text[:100]}")
 
-r = requests.post(f"{BASE}/users/register", json={
+r = requests.post(f"{BASE}/users/register", json={"pd_consent": True,
     "username": f"tt{uid}", "password": "testpass123",
     "full_name": "Tutor", "email": f"t{uid}@t.com", "role": "tutor"
 }, timeout=10)
@@ -278,7 +278,7 @@ check("student->tutor = 403", r.status_code in (401, 403), f"{r.status_code}")
 r = requests.get(f"{BASE}/student/me", headers=h(tt), timeout=5)
 check("tutor->student = 403", r.status_code in (401, 403), f"{r.status_code}")
 
-r = requests.post(f"{BASE}/users/register", json={
+r = requests.post(f"{BASE}/users/register", json={"pd_consent": True,
     "username": f"ts{uid}", "password": "testpass123", "full_name": "x", "email": f"x{uid}@x.x", "role": "student"
 }, timeout=5)
 check("dup register = 409", r.status_code == 409, f"{r.status_code}")

@@ -78,6 +78,23 @@
           </select>
         </div>
 
+        <div class="form-group consent-group" :class="{ 'has-error': errors.pdConsent }">
+          <label class="consent-check">
+            <input
+              v-model="form.pdConsent"
+              type="checkbox"
+              :aria-invalid="!!errors.pdConsent"
+              :aria-describedby="errors.pdConsent ? 'pd-consent-error' : undefined"
+            />
+            <span>
+              Я ознакомлен(а) с <a href="/privacy" target="_blank" rel="noopener">политикой обработки персональных данных</a>
+              и даю согласие на обработку моих персональных данных. Если мне нет 14 лет, согласие даёт мой родитель
+              или законный представитель.
+            </span>
+          </label>
+          <span v-if="errors.pdConsent" id="pd-consent-error" class="field-error">{{ errors.pdConsent }}</span>
+        </div>
+
         <div v-if="serverError" class="server-error" role="alert">{{ serverError }}</div>
         <button type="submit" class="btn btn--primary btn--full" :disabled="loading">
           {{ loading ? 'Регистрация...' : 'Зарегистрироваться' }}
@@ -110,6 +127,7 @@ const form = reactive({
   password: '',
   confirmPassword: '',
   role: 'student',
+  pdConsent: false,
 })
 const errors = reactive({
   username: '',
@@ -117,6 +135,7 @@ const errors = reactive({
   email: '',
   password: '',
   confirmPassword: '',
+  pdConsent: '',
 })
 const serverError = ref('')
 const loading = ref(false)
@@ -162,6 +181,11 @@ function validate() {
     valid = false
   }
 
+  if (!form.pdConsent) {
+    errors.pdConsent = 'Без согласия на обработку персональных данных зарегистрироваться нельзя'
+    valid = false
+  }
+
   return valid
 }
 
@@ -177,6 +201,7 @@ async function handleSubmit() {
       email: form.email.trim(),
       password: form.password,
       role: form.role,
+      pdConsent: form.pdConsent,
     })
     router.push('/')
   } catch (err) {
@@ -230,6 +255,8 @@ async function handleSubmit() {
 .register-footer { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 24px; }
 @media (max-width: 600px) { .register-card { padding: 24px; } .register-page { padding: 0; } }
 .register-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.register-form > .server-error, .register-form > button { grid-column: 1 / -1; }
+.register-form > .server-error, .register-form > button, .register-form > .consent-group { grid-column: 1 / -1; }
+.consent-check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 13px; line-height: 1.5; cursor: pointer; }
+.consent-check input { width: 16px; height: 16px; margin-top: 2px; flex: none; }
 @media (max-width: 600px) { .register-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

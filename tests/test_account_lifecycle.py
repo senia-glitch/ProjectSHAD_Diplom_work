@@ -213,7 +213,7 @@ def test_register_compensation_deletes_profile_and_user():
     with pytest.raises(RuntimeError):
         run(sc.execute(RegisterUserDTO(
             role="student", username="user1", password="12345678",
-            full_name="U", email="u@x.ru",
+            full_name="U", email="u@x.ru", pd_consent=True,
         )))
     assert ("students", None) in [(name, arg) for name, arg in [(e[0], e[1]) for e in db.log]], \
         f"профиль students должен быть откачен: {db.log}"
@@ -234,7 +234,7 @@ def test_register_failure_before_profile_deletes_user():
     with pytest.raises(RuntimeError):
         run(sc.execute(RegisterUserDTO(
             role="student", username="user1", password="12345678",
-            full_name="U", email="u@x.ru",
+            full_name="U", email="u@x.ru", pd_consent=True,
         )))
     assert db.users == [], "users удалён компенсацией (профиль не создавался)"
     assert db.students == []
