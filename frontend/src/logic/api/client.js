@@ -17,6 +17,9 @@ export class ApiError extends Error {
 let tokenProvider = null
 let refreshHandler = null
 let unauthorizedHandler = null
+let consentRequiredHandler = null
+// Код ответа сервера «нужно согласие с действующей редакцией политики ПД» (app/core/consent_gate.py).
+export const CONSENT_REQUIRED_CODE = 4033
 // Single-flight для refresh: параллельные 401 делят один refresh-запрос,
 // чтобы ротация refresh-токена не разлогинивала пользователя.
 let refreshPromise = null
@@ -29,6 +32,9 @@ export function registerRefreshHandler(fn) {
 }
 export function registerUnauthorizedHandler(fn) {
   unauthorizedHandler = fn
+}
+export function registerConsentRequiredHandler(fn) {
+  consentRequiredHandler = fn
 }
 
 export function withQuery(path, params) {
@@ -107,6 +113,13 @@ export async function apiFetch(path, opts = {}) {
     if (res.status === 401 && auth && !optionalAuth && unauthorizedHandler) {
       try {
         await unauthorizedHandler()
+      } catch {
+        // Хендлер не должен ронять исходную ошибку.
+      }
+    }
+    if (res.status === 403 && data?.error?.code === CONSENT_REQUIRED_CODE && consentRequiredHandler) {
+      try {
+        consentRequiredHandler()
       } catch {
         // Хендлер не должен ронять исходную ошибку.
       }

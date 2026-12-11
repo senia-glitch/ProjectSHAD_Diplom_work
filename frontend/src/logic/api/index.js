@@ -1,5 +1,5 @@
 // Контракт logic/api. Снаружи — только отсюда.
-export { ApiError, apiFetch, withQuery, registerTokenProvider, registerRefreshHandler, registerUnauthorizedHandler } from './client.js'
+export { ApiError, apiFetch, withQuery, registerTokenProvider, registerRefreshHandler, registerUnauthorizedHandler, registerConsentRequiredHandler, CONSENT_REQUIRED_CODE } from './client.js'
 export * from './auth.js'
 export * from './users.js'
 export * from './lessons.js'

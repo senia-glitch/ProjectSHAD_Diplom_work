@@ -1,7 +1,7 @@
 // Согласие на обработку персональных данных (152-ФЗ): ученик и репетитор подтверждают
 // действующую редакцию политики. Состояние общее для всех страниц; проверка — раз на пользователя.
 import { ref } from 'vue'
-import { acceptConsent, loadConsentStatus } from '../../logic/actions/index.js'
+import { acceptConsent, loadConsentStatus, onConsentRequired } from '../../logic/actions/index.js'
 
 const CONSENT_ROLES = new Set(['student', 'tutor'])
 const status = ref(null)
@@ -12,6 +12,13 @@ const error = ref('')
 async function refresh() {
   status.value = await loadConsentStatus()
 }
+
+// Сервер ответил «нужно согласие» (код 4033): перечитать статус и показать окно.
+let pendingRecheck = null
+onConsentRequired(() => {
+  if (pendingRecheck || !checkedFor.value) return
+  pendingRecheck = refresh().catch(() => {}).finally(() => { pendingRecheck = null })
+})
 
 export function useConsent() {
   async function check(userId, role) {

@@ -4,12 +4,15 @@ from pathlib import Path
 import tomllib
 
 from core.utils.security import decode_token
+from app.core import consent_gate
 from app.core.blocklist import is_blocked
 from fastapi import Request
 from fastapi.routing import iter_route_contexts
 from fastapi.responses import JSONResponse
 from fastbase.errors.codes import merge_mappings, resolve_code
 from starlette.routing import Match
+
+from core import CoreError
 
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 
@@ -98,8 +101,11 @@ class AccessMiddleware:
                 try:
                     principal = authenticate(request.headers.get("authorization"), self.policy)
                     authorize(principal, route_action(route), self.policy)
+                    # 152-ФЗ: без согласия с действующей редакцией политики — только её чтение,
+                    # согласие, выгрузка и удаление своих данных (app/core/consent_gate.py).
+                    await consent_gate.ensure(principal, route_action(route))
                     scope.setdefault("state", {})["principal"] = principal
-                except (UnauthorizedError, ForbiddenError) as exc:
+                except CoreError as exc:
                     response = JSONResponse(
                         status_code=exc.http_status,
                         content={"success": False, "error": {

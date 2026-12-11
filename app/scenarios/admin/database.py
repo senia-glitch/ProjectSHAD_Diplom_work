@@ -17,7 +17,7 @@ import uuid
 from pydantic import BaseModel, Field
 from core import BaseScenario, NotFoundError, ValidationError, register_scenario
 
-from app.core import blocklist
+from app.core import blocklist, consent_gate
 from app.utils.admin_audit import audit
 
 MASK = "••••••"
@@ -229,6 +229,7 @@ class AdminDbUpdateRowScenario(BaseScenario):
                     {"columns": sorted(dto.values)}, dto.ip)
         if dto.table == "users":
             await blocklist.load(self._db)
+        consent_gate.forget_all()
         return RowChangeResponse(ok=True, row=_row(rows[0], secret))
 
 
@@ -248,6 +249,7 @@ class AdminDbDeleteRowScenario(BaseScenario):
         await audit(self._db, dto.actor_id, "db_delete_row", f"{dto.table}:{_pk_text(dto.pk)}", ip=dto.ip)
         if dto.table == "users":
             await blocklist.load(self._db)
+        consent_gate.forget_all()
         return RowChangeResponse(ok=True)
 
 
@@ -336,6 +338,7 @@ class AdminDbSqlScenario(BaseScenario):
             raise ValidationError(f"Query failed: {_short(e)}")
         await audit(self._db, dto.actor_id, "db_sql_write", None, {"sql": sql[:2000]}, dto.ip)
         await blocklist.load(self._db)
+        consent_gate.forget_all()
         rows = rows or []
         columns = list(rows[0].keys()) if rows else []
         secret = {c for c in columns if c in SECRET_COLUMNS}

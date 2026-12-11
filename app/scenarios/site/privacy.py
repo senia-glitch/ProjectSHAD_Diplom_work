@@ -11,6 +11,7 @@ from pathlib import Path
 from core import BaseScenario, register_scenario
 from pydantic import BaseModel, Field, field_validator
 
+from app.core import consent_gate
 from app.utils.admin_audit import audit
 
 PRIVACY_KEY = 'privacy_policy'
@@ -120,4 +121,6 @@ class AdminPrivacySettingsSave(BaseScenario):
             channel='write')
         await audit(self._db, dto.actor_id, 'privacy_policy_update', 'platform_settings:' + PRIVACY_KEY,
                     {'version': version, 'new_edition': dto.new_edition}, dto.ip)
+        if dto.new_edition:
+            consent_gate.forget_all()  # новая редакция требует согласия сразу, без ожидания TTL
         return await current_policy(self._db)

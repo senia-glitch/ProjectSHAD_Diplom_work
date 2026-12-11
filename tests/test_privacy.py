@@ -1,4 +1,4 @@
-# 152-ФЗ: политика обработки ПД, согласие при регистрации и при новой редакции, выгрузка данных.
+﻿# 152-ФЗ: политика обработки ПД, согласие при регистрации и при новой редакции, выгрузка данных.
 import asyncio
 import json
 import os
@@ -58,6 +58,93 @@ def test_operator_validation():
         Operator(email='not-an-email')
 
 
+# ---------- серверное требование согласия (app/core/consent_gate.py) ----------
+
+@pytest.fixture
+def gate(monkeypatch):
+    import core
+    from app.core import consent_gate
+    consent_gate.forget_all()
+    calls = []
+    state = {'required': False, 'fail': False}
+
+    async def fake_run(name, dto):
+        calls.append((name, dto.me_id, dto.role))
+        if state['fail']:
+            raise RuntimeError('db down')
+        return type('Status', (), {'required': state['required']})()
+
+    monkeypatch.setattr(core, 'run', fake_run)
+    yield consent_gate, calls, state
+    consent_gate.forget_all()
+
+
+def test_consent_gate_exempt_actions_exist_in_policy():
+    from app.api.access import load_policy
+    from app.core.consent_gate import EXEMPT_ACTIONS
+    policy = load_policy()
+    known = set().union(*policy.values())
+    assert EXEMPT_ACTIONS <= known
+    # Без согласия ученику и репетитору доступно ровно то, что нужно для согласия и отзыва.
+    for role in ('student', 'tutor'):
+        assert {'users.consent_status', 'users.consent_accept', 'users.export_me', 'users.delete_me',
+                'site.privacy', 'auth.logout', 'auth.refresh'} <= policy[role]
+
+
+def test_consent_gate_skips_roles_and_exempt_actions(gate):
+    consent_gate, calls, state = gate
+    state['required'] = True
+    for principal, action in (({'user_id': None, 'role': 'guest'}, 'site.blocks'),
+                              ({'user_id': 1, 'role': 'admin'}, 'admin.users'),
+                              ({'user_id': 1, 'role': 'system'}, 'system.anything'),
+                              ({'user_id': 1, 'role': 'student'}, 'users.consent_accept'),
+                              ({'user_id': 1, 'role': 'tutor'}, 'users.delete_me')):
+        asyncio.run(consent_gate.ensure(principal, action))
+    assert calls == []
+
+
+def test_consent_gate_blocks_without_current_consent(gate):
+    from fastbase.errors.codes import DEFAULT_ERROR_CODES, resolve_code
+    consent_gate, calls, state = gate
+    state['required'] = True
+    for _ in range(2):  # отсутствие согласия не запоминается: каждый запрос проверяется заново
+        with pytest.raises(consent_gate.ConsentRequiredError) as info:
+            asyncio.run(consent_gate.ensure({'user_id': 7, 'role': 'tutor'}, 'tutor.get_my_lessons'))
+    assert info.value.http_status == 403
+    assert resolve_code(info.value, DEFAULT_ERROR_CODES, 3500) == consent_gate.CONSENT_REQUIRED_CODE == 4033
+    assert calls == [('users.consent_status', 7, 'tutor')] * 2
+    state['required'] = False  # согласие дано — следующий же запрос проходит
+    asyncio.run(consent_gate.ensure({'user_id': 7, 'role': 'tutor'}, 'tutor.get_my_lessons'))
+
+
+def test_consent_gate_caches_confirmation_until_new_edition(gate, monkeypatch):
+    consent_gate, calls, state = gate
+    student = {'user_id': 5, 'role': 'student'}
+    asyncio.run(consent_gate.ensure(student, 'chat.send'))
+    asyncio.run(consent_gate.ensure(student, 'chat.send'))
+    assert len(calls) == 1
+    state['required'] = True
+    consent_gate.forget_all()  # выпуск новой редакции
+    with pytest.raises(consent_gate.ConsentRequiredError):
+        asyncio.run(consent_gate.ensure(student, 'chat.send'))
+    # Подтверждение живёт ограниченное время: правка БД вручную подхватится без перезапуска.
+    state['required'] = False
+    asyncio.run(consent_gate.ensure(student, 'chat.send'))
+    now = consent_gate.time.monotonic()
+    monkeypatch.setattr(consent_gate.time, 'monotonic', lambda: now + consent_gate.CONFIRMED_TTL + 1)
+    state['required'] = True
+    with pytest.raises(consent_gate.ConsentRequiredError):
+        asyncio.run(consent_gate.ensure(student, 'chat.send'))
+
+
+def test_consent_gate_fails_closed_when_check_fails(gate):
+    consent_gate, _, state = gate
+    state['fail'] = True
+    with pytest.raises(consent_gate.ConsentCheckUnavailableError) as info:
+        asyncio.run(consent_gate.ensure({'user_id': 9, 'role': 'student'}, 'chat.send'))
+    assert info.value.http_status == 503
+
+
 # ---------- сквозной сценарий на PostgreSQL (отдельная TEST_DB_URL) ----------
 
 @pytest.mark.integration
@@ -74,6 +161,7 @@ def test_personal_data_on_postgresql(monkeypatch, tmp_path):
     from core.scenario_registry import ScenarioRegistry
     from core.utils.security import hash_password
     from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
 
     from app.main import app
     from app.utils import frontend_log
@@ -142,16 +230,33 @@ def test_personal_data_on_postgresql(monkeypatch, tmp_path):
             assert same['version'] == 1 and same['configured'] is True
             assert request('GET', '/users/me/consent', st)['required'] is False  # реквизиты без новой редакции
             assert 'ИП Тестов Т. Т.' in request('GET', '/site/privacy')['text']
+            request('GET', '/notifications/unread-count', st)  # согласие есть — сервер пропускает
+            request('GET', '/notifications/unread-count', tt)
 
             # Новая редакция: согласие нужно подтвердить заново, устаревшая версия отклоняется.
             edition = request('PUT', '/admin/settings/privacy', admin, {'operator': operator, 'new_edition': True})
             assert edition['version'] == 2
             status = request('GET', '/users/me/consent', st)
             assert status['required'] is True and status['current_version'] == 2 and status['accepted_version'] == 1
+            # Сервер сам не пускает без согласия с новой редакцией, даже мимо интерфейса.
+            for token, path in ((st, '/notifications/unread-count'), (st, '/student/me/lessons'),
+                                (tt, '/notifications/unread-count'), (tt, '/chat/dialogs')):
+                denied = request('GET', path, token, status=403)
+                assert denied['error']['code'] == 4033, (path, denied)
+            for token in (st, tt):  # открыто: профиль, политика, статус согласия
+                request('GET', '/users/me', token)
+                request('GET', '/site/privacy', token)
+            with client.websocket_connect('/api/v1/chat/ws') as ws:
+                ws.send_text(json.dumps({'t': 'hello', 'token': tt}))
+                with pytest.raises(WebSocketDisconnect) as closed:
+                    ws.receive_text()
+                assert closed.value.code == 4403 and closed.value.reason == 'consent required'
             request('POST', '/users/me/consent', st, {'version': 1}, status=409)
             accepted = request('POST', '/users/me/consent', st, {'version': 2})
             assert accepted['required'] is False and accepted['accepted_version'] == 2
             request('POST', '/users/me/consent', st, {'version': 2})  # повтор не плодит записи
+            request('GET', '/notifications/unread-count', st)  # после согласия — сразу доступно
+            request('GET', '/notifications/unread-count', tt, status=403)
             assert request('GET', '/users/me/consent', tt)['required'] is True  # репетитор ещё не подтвердил
             audit = request('GET', '/admin/audit?action=privacy_policy_update', admin)['items']
             assert len([a for a in audit if a['admin'] == f'pdadm_{suffix}']) == 2

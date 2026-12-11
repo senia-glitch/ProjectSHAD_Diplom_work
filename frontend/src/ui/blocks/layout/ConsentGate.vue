@@ -19,7 +19,7 @@
       <div v-if="error" class="server-error" role="alert">{{ error }}</div>
       <div class="modal-actions">
         <button type="button" class="btn btn--gry" :disabled="busy" @click="emit('logout')">Выйти</button>
-        <button ref="acceptBtn" type="button" class="btn btn--primary" :disabled="busy" @click="accept">
+        <button ref="acceptBtn" type="button" class="btn btn--primary" :disabled="busy" @click="acceptAndReload">
           {{ busy ? 'Сохранение…' : 'Принимаю' }}
         </button>
       </div>
@@ -39,6 +39,12 @@ const route = useRoute()
 const { userId, role } = useUser()
 const { status, busy, error, check, accept } = useConsent()
 const acceptBtn = ref(null)
+
+// Пока согласия не было, сервер отклонял запросы страницы: после согласия загружаем её заново.
+async function acceptAndReload() {
+  await accept()
+  if (status.value && !status.value.required) window.location.reload()
+}
 const FREE_PATHS = ['/privacy', '/profile']
 
 const open = computed(() => Boolean(status.value?.required) && !FREE_PATHS.includes(route.path))

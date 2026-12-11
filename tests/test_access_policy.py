@@ -105,6 +105,9 @@ def test_client_cannot_override_subject_in_body(http_app, client, monkeypatch):
 
     trusted_token = create_access_token(123, "student")
     monkeypatch.setattr(users, "run", run)
+    from app.core import consent_gate
+    monkeypatch.setattr(consent_gate, "_confirmed", {})
+    consent_gate.remember(123)  # согласие подтверждено: тест о подмене субъекта, БД нет
     response = client.patch("/api/v1/users/me", headers={"Authorization": "Bearer " + trusted_token},
                             json={"full_name": "Updated", "access_token": create_access_token(1, "admin"),
                                   "user_id": 1, "role": "admin"})

@@ -5,6 +5,7 @@ import {
   registerTokenProvider,
   registerRefreshHandler,
   registerUnauthorizedHandler,
+  registerConsentRequiredHandler,
 } from './client.js'
 
 function jsonResponse(status, body) {
@@ -45,5 +46,32 @@ describe('apiFetch refresh single-flight', () => {
     globalThis.fetch = vi.fn(async () => jsonResponse(401, { error: { message: 'x' } }))
     await expect(apiFetch('/a')).rejects.toMatchObject({ status: 401 })
     expect(unauthorized).toBe(1)
+  })
+})
+
+describe('apiFetch: отказ без согласия на обработку ПД', () => {
+  beforeEach(() => {
+    registerTokenProvider(() => 'token')
+    registerRefreshHandler(() => Promise.resolve(null))
+    registerUnauthorizedHandler(() => {})
+  })
+
+  it('403 с кодом 4033 зовёт хендлер согласия и не разлогинивает', async () => {
+    const consent = vi.fn()
+    const unauthorized = vi.fn()
+    registerConsentRequiredHandler(consent)
+    registerUnauthorizedHandler(unauthorized)
+    globalThis.fetch = vi.fn(async () => jsonResponse(403, { error: { code: 4033, message: 'Нужно согласие' } }))
+    await expect(apiFetch('/a')).rejects.toMatchObject({ status: 403 })
+    expect(consent).toHaveBeenCalledTimes(1)
+    expect(unauthorized).not.toHaveBeenCalled()
+  })
+
+  it('обычный 403 хендлер согласия не трогает', async () => {
+    const consent = vi.fn()
+    registerConsentRequiredHandler(consent)
+    globalThis.fetch = vi.fn(async () => jsonResponse(403, { error: { code: 3005, message: 'Access denied' } }))
+    await expect(apiFetch('/a')).rejects.toMatchObject({ status: 403 })
+    expect(consent).not.toHaveBeenCalled()
   })
 })

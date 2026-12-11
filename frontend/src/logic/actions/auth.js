@@ -14,6 +14,7 @@ import {
   registerTokenProvider,
   registerRefreshHandler,
   registerUnauthorizedHandler,
+  registerConsentRequiredHandler,
 } from '../api/index.js'
 import { useAuthStore } from '../store/index.js'
 import { registerOffsetProvider } from '../utils/tz.js'
@@ -70,6 +71,12 @@ function resetDomainState() {
   invalidateStatisticsLoads()
   clearStatisticsFilters()
   invalidateAllLoads()
+}
+
+// Сервер отказал из-за отсутствия согласия с действующей редакцией политики ПД
+// (например, редакцию выпустили во время работы): интерфейс должен показать окно согласия.
+export function onConsentRequired(fn) {
+  registerConsentRequiredHandler(fn)
 }
 
 export function registerAuthProviders({ onUnauthorized }) {

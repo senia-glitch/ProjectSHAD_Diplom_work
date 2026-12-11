@@ -15,6 +15,7 @@ from core import CoreError, NotFoundError, run
 
 from app.api.access import authenticate, external_scenario
 from app.api.v1.dependencies import get_current_user
+from app.core import consent_gate
 from app.core.board_settings import board_settings as cfg
 from app.realtime.guard import EntryGuard
 from app.realtime.hub import KeyedRateLimiter, LimitError, Peer, RateLimiter, SlowConsumer, hub
@@ -301,6 +302,11 @@ async def board_socket(ws: WebSocket, board_id: str):
         principal = None
     if principal is None or 'boards.live' not in policy.get(principal['role'], ()):
         await ws.close(code=CLOSE_FORBIDDEN, reason='login required')
+        return
+    try:
+        await consent_gate.ensure(principal, 'boards.live')
+    except CoreError:
+        await ws.close(code=CLOSE_FORBIDDEN, reason='consent required')
         return
     who = await run('boards.user_name', UserRefDTO(user_id=principal['user_id']))
     if not who.found:

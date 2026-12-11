@@ -4,6 +4,8 @@ import json
 import logging
 
 from core import CoreError, run
+
+from app.core import consent_gate
 from fastapi import APIRouter, Depends, Path, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
 
@@ -128,6 +130,11 @@ async def chat_socket(ws: WebSocket):
         principal = None
     if principal is None or 'chat.live' not in policy.get(principal['role'], ()):
         await ws.close(code=CLOSE_FORBIDDEN, reason='login required')
+        return
+    try:
+        await consent_gate.ensure(principal, 'chat.live')
+    except CoreError:
+        await ws.close(code=CLOSE_FORBIDDEN, reason='consent required')
         return
     me = principal['user_id']
     conn = ChatConn(ws=ws, user_id=me)

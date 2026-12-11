@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const api = vi.hoisted(() => ({ loadConsentStatus: vi.fn(), acceptConsent: vi.fn() }))
+const api = vi.hoisted(() => ({ loadConsentStatus: vi.fn(), acceptConsent: vi.fn(), onConsentRequired: vi.fn() }))
 vi.mock('../../logic/actions/index.js', () => api)
 
 async function fresh() {
@@ -12,6 +12,7 @@ describe('useConsent', () => {
   beforeEach(() => {
     api.loadConsentStatus.mockReset()
     api.acceptConsent.mockReset()
+    api.onConsentRequired.mockReset()
   })
 
   it('спрашивает статус только у ученика и репетитора и один раз на пользователя', async () => {
@@ -54,5 +55,21 @@ describe('useConsent', () => {
     api.loadConsentStatus.mockRejectedValue(new Error('offline'))
     await c.check(9, 'student')
     expect(c.status.value).toBeNull()
+  })
+
+  it('отказ сервера «нужно согласие» (4033) перечитывает статус и открывает окно', async () => {
+    const c = await fresh()
+    const handler = api.onConsentRequired.mock.calls[0][0]
+    api.loadConsentStatus
+      .mockResolvedValueOnce({ required: false, current_version: 1, accepted_version: 1 })
+      .mockResolvedValueOnce({ required: true, current_version: 2, accepted_version: 1 })
+    handler() // до входа пользователя — ничего не делает
+    expect(api.loadConsentStatus).not.toHaveBeenCalled()
+    await c.check(10, 'tutor')
+    expect(c.status.value.required).toBe(false)
+    handler()
+    handler() // повтор во время проверки не дублирует запрос
+    await vi.waitFor(() => expect(c.status.value.required).toBe(true))
+    expect(api.loadConsentStatus).toHaveBeenCalledTimes(2)
   })
 })
