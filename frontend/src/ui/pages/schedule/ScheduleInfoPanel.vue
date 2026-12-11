@@ -31,12 +31,15 @@
                 <button type="button" class="btn btn--dan btn--sm" :disabled="saving" @click="emit('reject-request', l)">Отклонить</button>
               </template>
               <button
-                v-if="role === 'student' && (l.status === 'SCHEDULED' || l.status === 'PENDING')"
+                v-if="role === 'student' && studentCanCancel(l)"
                 type="button"
                 class="btn btn--dan btn--sm"
                 :disabled="saving"
                 @click="emit('cancel-lesson', l)"
               >{{ l.status === 'PENDING' ? 'Отозвать заявку' : 'Отменить' }}</button>
+              <span v-else-if="role === 'student' && cancelDeadlinePassed(l)" class="info-deadline">
+                Срок отмены прошёл {{ formatMoment(l.cancel_deadline) }}: отменить урок может только репетитор.
+              </span>
             </div>
                     <template v-if="role === 'tutor'">
                     <div class="part-section">
@@ -149,7 +152,15 @@
 // Данные — пропсами, намерения — эмитами. Форму правит напрямую
 // (вложенные мутации объекта формы), структурные операции — эмиты.
 import { computed, ref, onMounted, onUnmounted } from 'vue'
-import { fmtDateTime, lessonLinksVisible, lessonLinksRemainingMin, safeUrl } from '../../../logic/utils/index.js'
+import {
+  fmtDateTime,
+  lessonLinksVisible,
+  lessonLinksRemainingMin,
+  safeUrl,
+  studentCanCancel,
+  cancelDeadlinePassed,
+  formatMoment,
+} from '../../../logic/utils/index.js'
 import { LESSON_STATUSES, MANUAL_LESSON_STATUSES } from '../../../logic/constants/index.js'
 import { LessonNotes } from '../../components/index.js'
 
@@ -253,6 +264,7 @@ const singleEditStudent = computed({
 <style scoped>
 .info-notes { margin-top: 10px; }
 .info-actions--lesson { flex-wrap: wrap; }
+.info-deadline { align-self: center; font-size: 12px; color: var(--muted, var(--color-gray-600)); }
 /* Info block */
 .side-block--info { display: flex; flex-direction: column; min-height: 0; }
 .info-scroll {

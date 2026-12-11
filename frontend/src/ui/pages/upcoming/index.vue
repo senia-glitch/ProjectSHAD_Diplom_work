@@ -47,12 +47,15 @@
                 <button type="button" class="btn btn--dan btn--sm" :disabled="busy" @click="openDecision('reject', l)">Отклонить</button>
               </template>
               <button
-                v-if="role === 'student' && (l.status === 'SCHEDULED' || l.status === 'PENDING')"
+                v-if="role === 'student' && studentCanCancel(l)"
                 type="button"
                 class="btn btn--dan btn--sm"
                 :disabled="busy"
                 @click="openDecision('cancel', l)"
               >{{ l.status === 'PENDING' ? 'Отозвать заявку' : 'Отменить' }}</button>
+              <span v-else-if="role === 'student' && cancelDeadlinePassed(l)" class="deadline-note">
+                Срок отмены прошёл {{ formatMoment(l.cancel_deadline) }}: отменить урок может только репетитор.
+              </span>
             </div>
           </article>
         </section>
@@ -112,6 +115,8 @@ import {
   lessonSafeLinks,
   formatMoment,
   tutorNameOf,
+  studentCanCancel,
+  cancelDeadlinePassed,
 } from '../../../logic/utils/index.js'
 import { logError } from '../../../logic/logger/index.js'
 
@@ -233,6 +238,7 @@ onMounted(async () => {
 .link-btn :deep(svg) { width: 14px; height: 14px; }
 .lesson-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .history-link { font-size: 13px; }
+.deadline-note { align-self: center; font-size: 13px; color: var(--muted, var(--color-gray-600)); }
 @media (max-width: 720px) {
   .lesson-time { min-width: 0; font-size: 16px; }
 }

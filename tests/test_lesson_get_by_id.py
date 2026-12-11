@@ -14,7 +14,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core import NotFoundError
 from core.utils.security import create_access_token
 from app.scenarios.tutor.lessons import TutorGetLessonDTO, TutorGetLessonScenario
-from app.scenarios.student.lessons import StudentGetLessonDTO, StudentGetLessonScenario
+from app.scenarios.student.lessons import (
+    StudentGetLessonDTO,
+    StudentGetLessonScenario,
+    StudentGetMyLessonsDTO,
+    StudentGetMyLessonsScenario,
+)
+from app.utils.clock import utc_now
 
 
 def run(coro):
@@ -211,6 +217,47 @@ def test_student_get_lesson_cancelled_participation_visible_in_history():
     assert res.status == "CANCELLED"
     assert res.status_note["by"] == "tutor"
     assert res.can_cancel is False
+
+
+def _db_with_upcoming(hours_until_start, lead_hours=24, status="SCHEDULED"):
+    """Один урок ученика через hours_until_start часов; срок отмены в условиях связи — lead_hours."""
+    db = make_db()
+    db.configs[0]["cancellation_lead_time_hours"] = lead_hours
+    start = (utc_now() + datetime.timedelta(hours=hours_until_start)).replace(microsecond=0)
+    db.lessons = {}
+    db.seed_lesson(1, start, start + datetime.timedelta(hours=1), status)
+    db.participants[0]["participant_settings"] = {}
+    return db, start
+
+
+def _my_lessons(db):
+    dto = StudentGetMyLessonsDTO(access_token=create_access_token(11, "student"))
+    return run(StudentGetMyLessonsScenario(db=db, metrics=DummyMetrics()).execute(dto)).lessons
+
+
+def test_student_my_lessons_can_cancel_before_deadline():
+    db, start = _db_with_upcoming(hours_until_start=72)
+    [lesson] = _my_lessons(db)
+    assert lesson.can_cancel is True
+    assert lesson.cancel_deadline == (start - datetime.timedelta(hours=24)).isoformat()
+
+
+def test_student_my_lessons_cannot_cancel_after_deadline():
+    """Список и страница урока сходятся: после срока отмены кнопку не показываем нигде."""
+    db, start = _db_with_upcoming(hours_until_start=5)
+    [lesson] = _my_lessons(db)
+    assert lesson.can_cancel is False
+    assert lesson.cancel_deadline == (start - datetime.timedelta(hours=24)).isoformat()
+    page = run(StudentGetLessonScenario(db=db, metrics=DummyMetrics()).execute(student_dto()))
+    assert page.can_cancel is False
+    assert page.cancel_deadline == lesson.cancel_deadline
+
+
+def test_student_my_lessons_pending_request_always_cancellable():
+    db, _ = _db_with_upcoming(hours_until_start=2, status="PENDING")
+    [lesson] = _my_lessons(db)
+    assert lesson.can_cancel is True
+    assert lesson.cancel_deadline is None
 
 
 def test_student_get_lesson_without_student_profile():

@@ -1,5 +1,40 @@
 import { describe, it, expect } from 'vitest'
-import { lessonSafeLinks, tutorNameOf, lessonDateLabel, lessonTimeLabel } from './lesson.js'
+import {
+  lessonSafeLinks,
+  tutorNameOf,
+  lessonDateLabel,
+  lessonTimeLabel,
+  studentCanCancel,
+  cancelDeadlinePassed,
+} from './lesson.js'
+
+describe('studentCanCancel / cancelDeadlinePassed', () => {
+  it('в срок — можно отменить, пометки о сроке нет', () => {
+    const l = { status: 'SCHEDULED', can_cancel: true, cancel_deadline: '2026-12-13T10:00:00' }
+    expect(studentCanCancel(l)).toBe(true)
+    expect(cancelDeadlinePassed(l)).toBe(false)
+  })
+
+  it('после срока — кнопки нет, показываем пометку', () => {
+    const l = { status: 'SCHEDULED', can_cancel: false, cancel_deadline: '2026-12-11T15:00:00' }
+    expect(studentCanCancel(l)).toBe(false)
+    expect(cancelDeadlinePassed(l)).toBe(true)
+  })
+
+  it('заявку можно отозвать; без сведений сервера решает статус', () => {
+    expect(studentCanCancel({ status: 'PENDING', can_cancel: true })).toBe(true)
+    expect(studentCanCancel({ status: 'SCHEDULED' })).toBe(true)
+    expect(cancelDeadlinePassed({ status: 'SCHEDULED' })).toBe(false)
+  })
+
+  it('завершённый, отменённый и идущий уроки не отменяются', () => {
+    for (const status of ['FINISHED', 'CANCELLED', 'ONGOING', 'REJECTED']) {
+      expect(studentCanCancel({ status, can_cancel: false })).toBe(false)
+      expect(cancelDeadlinePassed({ status, can_cancel: false, cancel_deadline: 'x' })).toBe(false)
+    }
+    expect(studentCanCancel(null)).toBe(false)
+  })
+})
 
 describe('lessonSafeLinks', () => {
   it('оставляет только http(s) ссылки с подписью', () => {

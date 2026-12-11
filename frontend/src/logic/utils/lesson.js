@@ -45,6 +45,20 @@ export function formatMoment(iso) {
   return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]}` : ''
 }
 
+// Отмена учеником из списков уроков. can_cancel приходит из списка своих уроков ученика;
+// если сервер его не передал (undefined/null), решаем только по статусу, как раньше.
+const STUDENT_CANCELLABLE = new Set(['SCHEDULED', 'PENDING'])
+
+export function studentCanCancel(lesson) {
+  if (!lesson || !STUDENT_CANCELLABLE.has(lesson.status)) return false
+  return lesson.can_cancel !== false
+}
+
+// Подтверждённый урок, у которого срок отмены учеником уже прошёл.
+export function cancelDeadlinePassed(lesson) {
+  return Boolean(lesson && lesson.status === 'SCHEDULED' && lesson.can_cancel === false && lesson.cancel_deadline)
+}
+
 // Пометка статуса для человека: кто, когда и почему (история отмен, заявки, система).
 export function describeStatusNote(note) {
   if (!note) return ''

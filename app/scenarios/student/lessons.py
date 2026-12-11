@@ -48,6 +48,31 @@ async def _tutor_absences(db, tutor_ids: set) -> dict:
     return result
 
 
+async def _cancel_window(db, student_id: int, lesson: dict, status: str, now, lead_cache: dict | None = None):
+    """Может ли ученик отменить урок сейчас и до какого момента (наивный UTC ISO).
+
+    Заявку отозвать можно всегда, подтверждённый урок — до дедлайна из условий связи;
+    завершённый, отменённый и идущий урок — нельзя.
+    """
+    if status in TERMINAL_LESSON_STATUSES or status == "ONGOING":
+        return False, None
+    if status == "PENDING":
+        return True, None
+    tutor_id = lesson["tutor_id"]
+    if lead_cache is not None and tutor_id in lead_cache:
+        lead = lead_cache[tutor_id]
+    else:
+        configs = await db.query(
+            'SELECT cancellation_lead_time_hours FROM "configurations" WHERE student_id = :sid AND tutor_id = :tid',
+            {"sid": student_id, "tid": tutor_id},
+        )
+        lead = (configs[0].get("cancellation_lead_time_hours") or 0) if configs else 0
+        if lead_cache is not None:
+            lead_cache[tutor_id] = lead
+    limit = _to_dt(lesson["start_time"]) - datetime.timedelta(hours=lead)
+    return now <= limit, limit.isoformat()
+
+
 async def _notify_tutor(db, tutor_id: int, ntype: str, text: str) -> None:
     """Уведомление репетитора (user_id берём по tutor_id); best-effort."""
     tutor_user_id = await get_tutor_user_id(db, tutor_id)
@@ -87,6 +112,10 @@ class LessonItem(BaseModel):
     status_note: dict | None = None
     # Урок пришёлся на отпуск/болезнь репетитора: заморожен, не отменён.
     absence: dict | None = None
+    # Только в списке своих уроков ученика: можно ли отменить сейчас и до какого момента.
+    # None — сведения не передаются (например, в расписании репетитора).
+    can_cancel: bool | None = None
+    cancel_deadline: str | None = None
 
 
 class StudentGetMyLessonsResponse(BaseModel):
@@ -200,12 +229,15 @@ class StudentGetMyLessonsScenario(BaseScenario):
 
         lessons = []
         now = utc_now()
+        lead_cache: dict = {}
         for l, participant in rows:
             new_status = resolve_lesson_status(
                 l.get("status"), _to_dt(l["start_time"]), _to_dt(l["end_time"]), now
             )
             if new_status is not None:
                 l = {**l, "status": new_status}
+            status = personal_status(l, participant)
+            can_cancel, deadline = await _cancel_window(self._db, student_id, l, status, now, lead_cache)
             lessons.append(LessonItem(
                 lesson_id=l["id"],
                 tutor_id=l["tutor_id"],
@@ -213,9 +245,11 @@ class StudentGetMyLessonsScenario(BaseScenario):
                 end_time=str(l["end_time"]),
                 is_group=l["is_group"],
                 lesson_links=parse_row("lessons", l).get("lesson_links"),
-                status=personal_status(l, participant),
+                status=status,
                 status_note=status_note(l, participant),
                 absence=absence_note(l, absence_by_tutor.get(l["tutor_id"])),
+                can_cancel=can_cancel,
+                cancel_deadline=deadline,
             ))
 
         return StudentGetMyLessonsResponse(lessons=lessons[dto.offset:dto.offset + dto.limit])
@@ -261,19 +295,7 @@ class StudentGetLessonScenario(BaseScenario):
         status = personal_status(l, mine[0])
 
         # Отменить можно незавершённый урок: заявку — всегда, подтверждённый — до дедлайна связи.
-        can_cancel, deadline = False, None
-        if status not in TERMINAL_LESSON_STATUSES and status != "ONGOING":
-            if status == "PENDING":
-                can_cancel = True
-            else:
-                configs = await self._db.query(
-                    'SELECT cancellation_lead_time_hours FROM "configurations" WHERE student_id = :sid AND tutor_id = :tid',
-                    {"sid": student_id, "tid": l["tutor_id"]},
-                )
-                lead = configs[0].get("cancellation_lead_time_hours", 0) if configs else 0
-                limit = _to_dt(l["start_time"]) - datetime.timedelta(hours=lead)
-                deadline = limit.isoformat()
-                can_cancel = now <= limit
+        can_cancel, deadline = await _cancel_window(self._db, student_id, l, status, now)
         absences = await _tutor_absences(self._db, {l["tutor_id"]})
         summary = await lesson_summary(self._db, l["id"])
 

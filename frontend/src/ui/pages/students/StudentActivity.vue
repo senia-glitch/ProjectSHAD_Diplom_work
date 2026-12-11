@@ -50,8 +50,9 @@
           <router-link :to="`/testing/results/${t.id}`" class="row-link">
             <span class="grow"><strong>{{ t.test_title }}</strong><span class="muted small"> · {{ formatDay(String(t.submitted_at).slice(0, 10)) }}</span></span>
             <span>{{ t.score }} / {{ t.max_score }}</span>
-            <span v-if="t.teacher_grade" class="pill pill-green">{{ t.teacher_grade }}</span>
-            <span v-else class="pill pill-amber">не проверен</span>
+            <span v-if="t.teacher_grade" class="pill pill-green" title="Оценка репетитора">{{ t.teacher_grade }}</span>
+            <span v-else-if="t.auto_grade" class="pill pill-blue" title="Автооценка по заданиям с правильным ответом">{{ t.auto_grade }} · авто</span>
+            <span v-else class="pill pill-amber">ждёт проверки</span>
           </router-link>
         </li>
       </ul>

@@ -1516,7 +1516,7 @@ async function pageTestEditor(id) {
       host.navigate(`/testing/${saved.id}`);
     } catch (error) { err.textContent = error.message; err.hidden = false; err.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   });
-  return el('div', { class: 'stack' },
+  const root = el('div', { class: 'stack' },
     head(id ? 'Редактирование теста' : 'Новый тест', id ? 'Сохранение создаёт новую версию теста' : 'Соберите тест из заданий разных типов',
       el('a', { class: 'btn ghost', href: id ? `/testing/${id}` : '/testing', text: 'Отмена' }), save),
     el('section', { class: 'form-card stack-sm' },
@@ -1527,6 +1527,9 @@ async function pageTestEditor(id) {
       el('p', { class: 'hint', text: 'Оценка выставляется автоматически по доле баллов за задания с правильным ответом. Задания без правильного ответа оценивает репетитор.' })),
     err, list,
     el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn ghost', onclick: addTask }, icon('add'), 'Добавить задание')));
+  // Ошибка проверки относится к прежнему состоянию формы: любая правка её снимает.
+  root.addEventListener('input', () => { err.hidden = true; });
+  return root;
 }
 
 async function pageTestOverview(id) {
