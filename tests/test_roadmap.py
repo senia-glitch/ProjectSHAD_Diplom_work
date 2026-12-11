@@ -237,6 +237,11 @@ def test_roadmap_on_postgresql(monkeypatch, tmp_path):
             listed = request("GET", "/roadmap/homework", student)["items"]
             assert [i["card"]["id"] for i in listed] == [manual["id"], nodue["id"]]
             assert listed[0]["tutor"]["user_id"] == tid and listed[0]["linked"] is True
+            # Ученик узнаёт о каждом новом задании (пометка карточки и новая карточка-задание).
+            assigned = [n for n in request("GET", "/notifications", student)["notifications"]
+                        if n.get("type") == "homework_assigned"]
+            assert len(assigned) == 2
+            assert any("к 15.01.2030" in n["text"] for n in assigned)
             bad = client.put(f"/api/v1/roadmap/cards/{card['id']}/done", json={},
                              headers={"Authorization": "Bearer " + student["access_token"]})
             assert bad.status_code in (400, 422)  # не задание
@@ -257,6 +262,13 @@ def test_roadmap_on_postgresql(monkeypatch, tmp_path):
             # Репетитор возвращает на доработку, убирает срок, затем снимает пометку ДЗ.
             back = request("PATCH", f"/roadmap/cards/{manual['id']}", tutor, {"reset_done": True, "due_date": ""})
             assert back["homework"] == {"due_date": None, "done_at": None, "note": None}
+            returned = [n for n in request("GET", "/notifications", student)["notifications"]
+                        if n.get("type") == "homework_returned"]
+            assert len(returned) == 1
+            # Повторный возврат невыполненного задания не шлёт уведомление.
+            request("PATCH", f"/roadmap/cards/{manual['id']}", tutor, {"reset_done": True})
+            assert sum(n.get("type") == "homework_returned"
+                       for n in request("GET", "/notifications", student)["notifications"]) == 1
             request("PATCH", f"/roadmap/cards/{manual['id']}", tutor, {"due_date": "2030-02-30"}, status=422)
             plain = request("PATCH", f"/roadmap/cards/{manual['id']}", tutor, {"is_homework": False})
             assert plain["homework"] is None

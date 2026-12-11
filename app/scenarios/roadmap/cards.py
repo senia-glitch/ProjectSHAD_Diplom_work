@@ -489,9 +489,29 @@ class Options(BaseScenario):
             quizzes=[QuizOption(id=q['id'], title=q['title']) for q in quizzes])
 
 
+# ---------- уведомления ученику о домашних заданиях ----------
+
+def _due_label(due) -> str:
+    if not due:
+        return ''
+    if isinstance(due, str):
+        due = date.fromisoformat(due)
+    return f' к {due.strftime("%d.%m.%Y")}'
+
+
+async def _notify_homework(db, tutor_uid: int, student_uid: int, ntype: str, due=None) -> None:
+    """Ученик узнаёт о новом задании и о возврате на доработку; ссылка — его страница «Домашние задания»."""
+    tutor = await _person(db, tutor_uid)
+    if ntype == 'homework_assigned':
+        text = f'Репетитор {tutor.name} задал(а) домашнее задание{_due_label(due)}'
+    else:
+        text = f'Репетитор {tutor.name} вернул(а) домашнее задание на доработку{_due_label(due)}'
+    await notify_user(db, student_uid, ntype, text)
+
+
 @register_scenario('roadmap.create_card', dto=CardCreateDTO, response=Card)
 class CreateCard(BaseScenario):
-    """Новая карточка в конце цепочки."""
+    """Новая карточка в конце цепочки; о новом домашнем задании ученик получает уведомление."""
     async def execute(self, dto):
         await _writable(self._db, dto.me_id, dto.student_user_id)
         if dto.lesson_id:
@@ -510,12 +530,15 @@ class CreateCard(BaseScenario):
              'due': dto.due_date if dto.is_homework else None, 'now': now, 'cap': MAX_CARDS}, channel='write')
         if not rows:
             raise ValidationError(f'На карте не может быть больше {MAX_CARDS} карточек')
+        if dto.is_homework:
+            await _notify_homework(self._db, dto.me_id, dto.student_user_id, 'homework_assigned', dto.due_date)
         return await _card(self._db, dto.me_id, dto.student_user_id, rows[0]['id'])
 
 
 @register_scenario('roadmap.update_card', dto=CardUpdateDTO, response=Card)
 class UpdateCard(BaseScenario):
-    """Текст, дорожка, урок и тест карточки."""
+    """Текст, дорожка, урок и тест карточки. Ученик получает уведомление, когда карточка становится
+    домашним заданием и когда репетитор возвращает выполненное задание на доработку."""
     async def execute(self, dto):
         card = await _own_card(self._db, dto.me_id, dto.card_id)
         student = card['student_user_id']
@@ -552,6 +575,11 @@ class UpdateCard(BaseScenario):
                 {**changes, 'id': dto.card_id, 't': dto.me_id}, channel='write')
             if not rows:
                 raise NotFoundError('Карточка не найдена')
+            due = changes['due_date'] if 'due_date' in changes else card.get('due_date')
+            if homework and not card.get('is_homework'):
+                await _notify_homework(self._db, dto.me_id, student, 'homework_assigned', due)
+            elif homework and dto.reset_done and card.get('done_at'):
+                await _notify_homework(self._db, dto.me_id, student, 'homework_returned', due)
         return await _card(self._db, dto.me_id, student, dto.card_id)
 
 
