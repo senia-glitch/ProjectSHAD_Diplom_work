@@ -21,6 +21,10 @@
 !docker/**
 !frontend/
 !frontend/**
+# Documentation never goes into the build context.
+docs/
+Documentation_This_SHAD_StartUp/
+frontend/правила и паттерны frontend/
 **/node_modules/**
 **/dist/**
 **/__pycache__/**
