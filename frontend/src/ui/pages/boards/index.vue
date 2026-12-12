@@ -2,14 +2,15 @@
   <MainLayout :is-logged-in="isLoggedIn" :role="role" @logout="handleLogout">
     <div class="pp boards-page">
       <div class="page-head">
-        <h1>Доски</h1>
+        <div class="title-with-help"><h1>Доски</h1><HelpButton block="boards" /></div>
         <p class="lead">Свободные доски — для занятий вне расписания: вход по коду, до 15 участников, автосохранение.
           {{ role === 'tutor' ? 'Создайте доску и сообщите ученику код.' : 'Введите код, который сообщил репетитор.' }}
           У каждого урока своя доска без кода — она открывается из карточки урока.</p>
       </div>
 
+      <GuideOffer block="boards" />
       <div class="boards-forms">
-        <form class="form-card stack-sm" @submit.prevent="handleJoin">
+        <form class="form-card stack-sm" data-onb="boards-join" @submit.prevent="handleJoin">
           <h2>Войти по коду</h2>
           <label>Код доски
             <input v-model="code" type="text" maxlength="64" autocomplete="off" autocapitalize="characters"
@@ -19,7 +20,7 @@
           <div class="row"><button class="btn primary" type="submit" :disabled="joining">Войти</button></div>
         </form>
 
-        <form v-if="role === 'tutor'" class="form-card stack-sm" @submit.prevent="handleCreate">
+        <form v-if="role === 'tutor'" class="form-card stack-sm" data-onb="boards-create" @submit.prevent="handleCreate">
           <h2>Новая доска</h2>
           <label>Название <input v-model="title" type="text" maxlength="120" placeholder="Урок 1: дроби"></label>
           <label>Свой код <span class="hint">необязательно: от 6 букв или цифр, иначе сгенерируется</span>
@@ -74,6 +75,8 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import { UiIcon } from '../../components/index.js'
 import { useLogout, useUser } from '../../composables/index.js'
 import { findBoardByCode, loadBoards, openNewBoard, removeBoard, uploadBoardFile } from '../../../logic/actions/index.js'

@@ -9,9 +9,10 @@
               <UserAvatar :src="author.avatar_url" :name="author.full_name" :size="48" />
               <h1>Блог: {{ author.full_name }}</h1>
             </div>
-            <h1 v-else>Блог репетиторов</h1>
+            <div v-else class="title-with-help"><h1>Блог репетиторов</h1><HelpButton v-if="role === 'tutor' || role === 'student'" block="blog" /></div>
             <p class="lead">{{ author ? (author.about || 'Заметки, материалы и советы репетитора.') : 'Заметки, материалы и советы репетиторов платформы.' }}</p>
           </div>
+          <GuideOffer block="blog" />
 
           <!-- Поиск и фильтры: каждый работает сам по себе и вместе с остальными -->
           <form class="search-form" role="search" @submit.prevent="applySearch">
@@ -37,7 +38,7 @@
             <p class="muted">{{ hasFilters ? 'По этим условиям записей нет.' : 'Записей пока нет.' }}</p>
             <button v-if="hasFilters" type="button" class="btn ghost" @click="resetAll">Сбросить фильтры</button>
           </div>
-          <div v-else class="feed">
+          <div v-else class="feed" data-onb="blog-feed">
             <p class="muted small found">{{ foundText }}</p>
             <article v-for="post in posts" :key="post.id" class="feed-card">
               <div class="feed-head">
@@ -100,6 +101,8 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import { UiIcon, UserAvatar } from '../../components/index.js'
 import MarkdownView from '../../components/MarkdownView.vue'
 import { useLogout, useUser } from '../../composables/index.js'

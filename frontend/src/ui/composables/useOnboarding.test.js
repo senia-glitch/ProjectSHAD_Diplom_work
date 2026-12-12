@@ -4,6 +4,10 @@ const api = vi.hoisted(() => ({
   loadOnboarding: vi.fn(),
   saveOnboardingProgress: vi.fn(),
   loadTutorConfigurations: vi.fn(),
+  loadStudentConfigurations: vi.fn(),
+  loadBoards: vi.fn(),
+  loadMyPosts: vi.fn(),
+  requestTesting: vi.fn(),
 }))
 const roster = vi.hoisted(() => ({ configurations: [] }))
 vi.mock('../../logic/actions/index.js', () => api)
@@ -98,16 +102,31 @@ describe('onboardingCatalog', () => {
   })
 
   it('шаги ссылаются на существующие проверки и шаги', async () => {
-    const { GUIDES, CHECKS, stepIndex } = await import('./onboardingCatalog.js')
+    const { GUIDES, CHECKS, BLOCKS, stepIndex } = await import('./onboardingCatalog.js')
     for (const guide of Object.values(GUIDES)) {
+      expect(BLOCKS[guide.block]).toBeTruthy()
       if (guide.doneCheck) expect(CHECKS[guide.doneCheck]).toBeTypeOf('function')
       for (const step of guide.steps) {
         expect(step.sel.length).toBeGreaterThan(0)
-        expect(step.route).toMatch(/^\//)
+        for (const r of [step.route].flat()) expect(r).toMatch(/^\//)
+        // Шаг без действия должен закрываться кнопкой, иначе на нём нельзя продвинуться.
+        if (!step.until) expect(step.manual).toBe(true)
         if (step.skipIf) expect(CHECKS[step.skipIf]).toBeTypeOf('function')
         if (step.until?.check) expect(CHECKS[step.until.check]).toBeTypeOf('function')
         if (step.ifMissing) expect(stepIndex(guide, step.ifMissing)).toBeGreaterThanOrEqual(0)
       }
     }
+  })
+
+  it('шаг относится к своему адресу и вложенным страницам', async () => {
+    const { onStepRoute, stepHome } = await import('./onboardingCatalog.js')
+    const step = { route: ['/upcoming', '/lessons'] }
+    expect(onStepRoute(step, '/upcoming')).toBe(true)
+    expect(onStepRoute(step, '/lessons/12')).toBe(true)
+    expect(onStepRoute(step, '/lessonsx')).toBe(false)
+    expect(onStepRoute({ route: '/blog' }, '/blog/posts/3')).toBe(true)
+    expect(onStepRoute({ route: '/blog' }, '/students')).toBe(false)
+    expect(stepHome(step)).toBe('/upcoming')
+    expect(stepHome({ route: '/boards' })).toBe('/boards')
   })
 })

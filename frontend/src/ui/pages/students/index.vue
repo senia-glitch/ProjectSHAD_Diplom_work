@@ -4,14 +4,13 @@
       <div class="page-header">
         <div class="page-title-row">
           <h1 class="page-title">Ученики</h1>
-          <button type="button" class="help-btn" title="Подсказки по разделу" aria-label="Подсказки по разделу" @click="showHelp = true">?</button>
+          <HelpButton block="students" tour @tour="showTour = true" />
           <button class="btn btn--pri" data-onb="students-add" @click="openModal">Добавить ученика</button>
         </div>
         <p class="page-desc">Ученики и их настройки</p>
       </div>
       <GuideOffer block="students" />
       <StudentsTour v-if="showTour" @close="showTour = false" />
-      <BlockHelp v-if="showHelp" block="students" title="Ученики" @close="showHelp = false" @tour="showHelp = false; showTour = true" />
       <div class="content-grid">
         <div class="list-panel" data-onb="students-list">
           <div
@@ -70,13 +69,14 @@
 
           <!-- Карточка ученика: персональные условия и всё, что с ним связано -->
           <div class="detail-tabs" role="tablist" aria-label="Карточка ученика">
-            <button v-for="t in DETAIL_TABS" :key="t.key" type="button" role="tab" class="detail-tab" :class="{ active: detailTab === t.key }" :aria-selected="detailTab === t.key" :disabled="editing && t.key !== 'terms'" @click="detailTab = t.key">{{ t.label }}</button>
+            <button v-for="t in DETAIL_TABS" :key="t.key" type="button" role="tab" class="detail-tab" :data-onb="`students-tab-${t.key}`" :class="{ active: detailTab === t.key }" :aria-selected="detailTab === t.key" :disabled="editing && t.key !== 'terms'" @click="detailTab = t.key">{{ t.label }}</button>
           </div>
           <div v-if="detailTab === 'chat'" class="student-chat">
             <ChatThread v-if="studentUserId" compact :partner-id="studentUserId" :partner-name="selectedDetail?.student_name || studentName(selected.student_id)" />
             <p v-else class="muted">Не удалось определить ученика для переписки.</p>
           </div>
           <div v-else-if="detailTab === 'roadmap'" class="student-roadmap">
+            <GuideOffer block="roadmap" />
             <RoadmapBoard v-if="studentUserId" mode="tutor" :partner-id="studentUserId" :full-link="`/roadmap/students/${studentUserId}`" />
             <p v-else class="muted">Не удалось определить ученика для дорожной карты.</p>
           </div>
@@ -294,7 +294,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import StudentsTour from './StudentsTour.vue'
-import BlockHelp from '../../blocks/onboarding/BlockHelp.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
 import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import StudentActivity from './StudentActivity.vue'
 import ChatThread from '../messages/ChatThread.vue'
@@ -319,7 +319,6 @@ import { askConfirm } from '../../legacy/testing/kit.js'
 const { role, isLoggedIn } = useUser()
 const { handleLogout } = useLogout()
 const showTour = ref(false)
-const showHelp = ref(false)
 const rosterStore = useRosterStore()
 const configurations = computed(() => rosterStore.configurations)
 const students = computed(() => rosterStore.students)

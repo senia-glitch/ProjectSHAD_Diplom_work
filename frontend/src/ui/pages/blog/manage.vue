@@ -3,15 +3,16 @@
     <div class="pp blog-manage">
       <div class="toolbar">
         <div>
-          <h1>Мой блог</h1>
+          <div class="title-with-help"><h1>Мой блог</h1><HelpButton v-if="role === 'tutor'" block="blog" /></div>
           <p class="lead">{{ role === 'admin' ? 'Записи владельца публикуются на главной странице сайта. Черновики видите только вы.' : 'Записи для учеников и гостей сайта. Черновики видите только вы.' }}</p>
         </div>
         <div class="row">
           <router-link v-if="userId" class="btn ghost" :to="role === 'admin' ? '/' : `/blog/authors/${userId}`">{{ role === 'admin' ? 'Открыть главную' : 'Открыть блог' }}</router-link>
-          <router-link class="btn primary" to="/blog/manage/new"><UiIcon name="plus" class="btn-ico" /> Новая запись</router-link>
+          <router-link class="btn primary" to="/blog/manage/new" data-onb="blog-new"><UiIcon name="plus" class="btn-ico" /> Новая запись</router-link>
         </div>
       </div>
 
+      <GuideOffer v-if="role === 'tutor'" block="blog" />
       <div v-if="error" class="notice error" role="alert">{{ error }}</div>
       <div v-else-if="loading" class="skeleton" aria-hidden="true"></div>
       <div v-else-if="!posts.length" class="empty">
@@ -49,6 +50,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import { UiIcon } from '../../components/index.js'
 import { useLogout, useUser } from '../../composables/index.js'
 import { deletePost, loadMyPosts } from '../../../logic/actions/index.js'

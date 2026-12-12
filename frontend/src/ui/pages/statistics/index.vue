@@ -3,6 +3,7 @@
     <div class="page-header">
       <div class="page-title-row">
         <h1 class="page-title">Статистика</h1>
+        <HelpButton block="finance" />
         <span class="page-period">{{ periodCaption }}</span>
       </div>
       <p class="page-desc">Выручка, нагрузка и прогноз практики</p>
@@ -29,6 +30,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
 import FiltersPanel from './FiltersPanel.vue'
 import { useUser, useLogout } from '../../composables/index.js'
 import { useStatisticsPage } from './useStatisticsPage.js'

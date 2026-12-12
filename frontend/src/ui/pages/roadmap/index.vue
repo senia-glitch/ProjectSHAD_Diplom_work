@@ -3,7 +3,7 @@
     <div class="pp roadmap-page">
       <div class="page-head">
         <router-link v-if="role === 'tutor'" to="/students" class="rm-crumb"><UiIcon name="arrowLeft" /> Ученики</router-link>
-        <h1>{{ title }}</h1>
+        <div class="title-with-help"><h1>{{ title }}</h1><HelpButton block="roadmap" /></div>
         <p class="lead">
           {{ role === 'tutor'
             ? 'Путь ученика по шагам: уроки, задания, тесты и заметки на дорожках от «Входящих» до «Пройдено».'
@@ -12,6 +12,7 @@
       </div>
 
       <!-- Ученик: задания у всех репетиторов и выбор репетитора, если их несколько -->
+      <GuideOffer block="roadmap" />
       <template v-if="role === 'student'">
         <HomeworkList />
         <div v-if="partnersError" class="notice error" role="alert">{{ partnersError }}</div>
@@ -49,6 +50,8 @@ import { loadRoadmapPartners } from '../../../logic/actions/index.js'
 import { useRoadmapStore } from '../../../logic/store/index.js'
 import RoadmapBoard from './RoadmapBoard.vue'
 import HomeworkList from './HomeworkList.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 
 const route = useRoute()
 const router = useRouter()

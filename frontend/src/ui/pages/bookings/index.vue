@@ -4,16 +4,18 @@
       <div class="page-header">
         <div class="page-title-row">
           <h1 class="page-title">График броней</h1>
-          <button type="button" class="help-btn" title="Как пользоваться страницей" @click="showTour = true">?</button>
+          <HelpButton block="schedule" tour @tour="showTour = true" />
         </div>
         <p class="page-desc">Правила доступа к вашему времени</p>
       </div>
+      <GuideOffer block="schedule" />
       <BookingTour v-if="showTour" @close="showTour = false" />
 
       <div v-if="loading" class="loading">Загрузка...</div>
 
       <div v-else class="bookings-layout">
         <BookingGrid
+          data-onb="booking-grid"
           :bookings="bookings"
           :preview-bookings="previewBookings"
           :selected-id="selected?.id ?? null"
@@ -89,6 +91,8 @@ import BookingGrid from './BookingGrid.vue'
 import BookingInfoPanel from './BookingInfoPanel.vue'
 import BookingCreator from './BookingCreator.vue'
 import BookingTour from './BookingTour.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import { useUser, useLogout, useEscapeKey } from '../../composables/index.js'
 import { useBookingsPage } from './useBookingsPage.js'
 

@@ -1,6 +1,8 @@
 <template>
   <MainLayout :is-logged-in="isLoggedIn" :role="role" @logout="handleLogout">
     <div ref="root" class="pp testing-host" @click="onLinkClick">
+      <GuideOffer block="testing" />
+      <Teleport v-if="helpSlot" :to="helpSlot"><HelpButton block="testing" /></Teleport>
       <div v-if="loading" class="skeleton tall" aria-hidden="true"></div>
       <div v-if="error" class="notice error" role="alert">{{ error }}</div>
     </div>
@@ -13,7 +15,9 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
-import { useLogout, useUser } from '../../composables/index.js'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
+import { useLogout, useOnboarding, useUser } from '../../composables/index.js'
 import { requestTesting } from '../../../logic/actions/index.js'
 import { askConfirm, configureTesting, leaveMessage, resetLeaveGuard, testingPages } from '../../legacy/testing/kit.js'
 
@@ -35,12 +39,16 @@ const { handleLogout } = useLogout()
 const root = ref(null)
 const loading = ref(false)
 const error = ref('')
+// Кнопка «?» встраивается в заголовок страницы модуля после её отрисовки.
+const helpSlot = ref(null)
+const onboarding = useOnboarding()
 let token = 0
 let skipGuard = false
 
 async function render(target = route) {
   const name = PAGES[target.name]?.[role.value]
   const current = ++token
+  helpSlot.value = null
   resetLeaveGuard()
   error.value = ''
   if (!name) {
@@ -56,6 +64,13 @@ async function render(target = route) {
     root.value.append(node)
     window.scrollTo(0, 0)
     document.title = `${root.value.querySelector('h1')?.textContent || TITLES[role.value]} · SHAD`
+    const h1 = node.querySelector('h1')
+    if (h1) {
+      const slot = document.createElement('span')
+      slot.className = 'testing-help-slot'
+      h1.append(slot)
+      helpSlot.value = slot
+    }
   } catch (e) {
     if (current !== token) return
     root.value?.querySelector(':scope > .testing-page')?.remove()
@@ -89,6 +104,7 @@ configureTesting({
   request: (path, opts) => requestTesting(path, opts),
   navigate: (path) => { skipGuard = true; router.push(path) },
   rerender: () => render(),
+  signal: (name) => onboarding.signal(name),
 })
 
 // Все маршруты модуля используют этот компонент: Vue переиспользует экземпляр,
@@ -103,4 +119,5 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', beforeUnload)
 
 <style scoped>
 .testing-host { min-height: 240px; }
+.testing-host :deep(.testing-help-slot) { display: inline-flex; vertical-align: middle; margin-left: 10px; }
 </style>

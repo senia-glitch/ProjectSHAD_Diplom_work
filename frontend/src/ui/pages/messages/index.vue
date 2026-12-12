@@ -1,8 +1,9 @@
 <template>
   <MainLayout :is-logged-in="isLoggedIn" :role="role" @logout="handleLogout">
     <div class="pp messages-page" :class="{ 'has-open': partnerId }">
-      <aside class="dialogs" aria-label="Диалоги">
-        <h1>Сообщения</h1>
+      <aside class="dialogs" data-onb="dialogs" aria-label="Диалоги">
+        <div class="dialogs-head"><h1>Сообщения</h1><HelpButton block="messages" /></div>
+        <GuideOffer block="messages" />
         <p v-if="!connected" class="muted small">Подключаемся… сообщения придут, как только появится связь.</p>
         <div v-if="error" class="notice error" role="alert">{{ error }}</div>
         <div v-else-if="loading && !dialogs.length" class="skeleton" aria-hidden="true"></div>
@@ -52,6 +53,8 @@ import { loadChatDialogs } from '../../../logic/actions/index.js'
 import { userNowIso } from '../../../logic/utils/index.js'
 import { useChatStore } from '../../../logic/store/index.js'
 import ChatThread from './ChatThread.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 
 const route = useRoute()
 const { role, isLoggedIn } = useUser()
@@ -88,7 +91,8 @@ onMounted(async () => {
 <style scoped>
 .messages-page { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; height: calc(100dvh - var(--shell-h, 64px) - 120px); min-height: 460px; }
 .dialogs { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-.dialogs h1 { font-size: 24px; margin: 0 0 6px; }
+.dialogs h1 { font-size: 24px; margin: 0; }
+.dialogs-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .dialog-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: grid; gap: 2px; align-content: start; }
 .dialog { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; color: var(--text); }
 .dialog:hover { background: var(--surface); text-decoration: none; }

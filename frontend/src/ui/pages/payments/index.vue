@@ -4,11 +4,13 @@
       <div class="page-header">
         <div class="page-title-row">
           <h1 class="page-title">Оплаты</h1>
+          <HelpButton block="finance" />
         </div>
         <p class="page-desc">Реестр оплат по урокам: отметка оплаты и задолженности</p>
       </div>
 
-      <div class="filters">
+      <GuideOffer block="finance" />
+      <div class="filters" data-onb="payments-filters">
         <label class="fl">Дата от
           <input v-model="dateFrom" type="date" />
         </label>
@@ -35,7 +37,7 @@
       <div v-if="loading" class="loading">Загрузка...</div>
       <div v-else-if="error" class="fmsg fmsg--err">{{ error }}</div>
       <template v-else>
-        <div class="summary">
+        <div class="summary" data-onb="payments-summary">
           <div class="metric-card">
             <span class="metric-k">Собрано</span>
             <span class="metric-v metric-v--ok">{{ formatMoney(summary.collected) }}</span>
@@ -50,7 +52,7 @@
           </div>
         </div>
 
-        <div v-if="!rows.length" class="empty">За период оплат нет</div>
+        <div v-if="!rows.length" class="empty" data-onb="payments-empty">За период оплат нет</div>
 
         <template v-else>
           <div class="table-wrap">
@@ -74,6 +76,7 @@
                     <button
                       type="button"
                       class="pay-toggle"
+                      data-onb="payments-toggle"
                       :class="{ 'pay-toggle--on': r.paid }"
                       :disabled="togglingId === r.lesson_id + ':' + r.student_id"
                       :title="r.paid ? 'Отметить неоплаченным' : 'Отметить оплаченным'"
@@ -116,6 +119,8 @@
 
 <script setup>
 import MainLayout from '../../blocks/layout/MainLayout.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import { useUser, useLogout } from '../../composables/index.js'
 import { formatMoney, fmtDay } from '../../../logic/utils/index.js'
 import { usePaymentsPage } from './usePaymentsPage.js'

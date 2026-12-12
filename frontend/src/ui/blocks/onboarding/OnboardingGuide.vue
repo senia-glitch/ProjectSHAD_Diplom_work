@@ -1,5 +1,5 @@
 <template>
-  <Teleport to="body">
+  <Teleport :to="layer">
     <template v-if="guide && step && item">
       <div v-if="ring" class="onb-ring" :style="ring" aria-hidden="true"></div>
       <section
@@ -21,13 +21,13 @@
         <div class="onb-actions">
           <button v-if="item?.post" type="button" class="onb-link" @click="showPost = true">Пояснение и видео</button>
           <span class="onb-spacer"></span>
-          <button v-if="offRoute" type="button" class="btn btn--pri btn--sm" @click="router.push(step.route)">Перейти</button>
+          <button v-if="offRoute" type="button" class="btn btn--pri btn--sm primary small" @click="router.push(stepHome(step))">Перейти</button>
           <template v-else>
-            <button v-if="idx > 0 && run?.replay" type="button" class="btn btn--gry btn--sm" @click="goTo(idx - 1)">Назад</button>
-            <button v-if="step.until?.check" type="button" class="btn btn--gry btn--sm" :disabled="checking" @click="pollCheck">
+            <button v-if="idx > 0 && run?.replay" type="button" class="btn btn--gry btn--sm ghost small" @click="goTo(idx - 1)">Назад</button>
+            <button v-if="step.until?.check" type="button" class="btn btn--gry btn--sm ghost small" :disabled="checking" @click="pollCheck">
               {{ checking ? 'Проверяю…' : 'Проверить' }}
             </button>
-            <button v-if="canNext" type="button" class="btn btn--pri btn--sm" @click="advance">{{ isLast ? 'Готово' : 'Дальше' }}</button>
+            <button v-if="canNext" type="button" class="btn btn--pri btn--sm primary small" @click="advance">{{ isLast ? 'Готово' : 'Дальше' }}</button>
           </template>
         </div>
       </section>
@@ -55,7 +55,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MarkdownView from '../../components/MarkdownView.vue'
 import { useOnboarding, useUser } from '../../composables/index.js'
-import { BLOCK_ROUTES, findTarget, guideFor, stepIndex } from '../../composables/onboardingCatalog.js'
+import { BLOCKS, findTarget, guideFor, onStepRoute, stepHome, stepIndex } from '../../composables/onboardingCatalog.js'
 import { toast } from '../../legacy/testing/kit.js'
 
 const CHECK_EVERY_MS = 8000
@@ -84,8 +84,11 @@ const step = computed(() => guide.value?.steps[idx.value] || null)
 const item = computed(() => (run.value ? onb.byKey(run.value.key) : null))
 const isLast = computed(() => guide.value && idx.value === guide.value.steps.length - 1)
 const canNext = computed(() => !!run.value?.replay || !!step.value?.manual)
-const offRoute = computed(() => !!step.value && route.path !== step.value.route)
-const blockTitle = computed(() => BLOCK_ROUTES[guide.value?.block]?.title || '')
+const offRoute = computed(() => !!step.value && !onStepRoute(step.value, route.path))
+const blockTitle = computed(() => BLOCKS[guide.value?.block]?.title || '')
+// Открытое модальное окно (<dialog>) лежит в верхнем слое браузера и делает остальное
+// недоступным: подсказку к элементу внутри окна кладём в само окно.
+const layer = ref('body')
 
 let token = 0
 let signalBase = 0
@@ -152,10 +155,16 @@ function layout(target) {
   if (!target || vw < 640) {
     docked.value = true
     place.value = 'dock'
-    cardStyle.value = vw < 640 ? { left: `${EDGE}px`, right: `${EDGE}px`, bottom: `${EDGE}px` } : { right: '20px', bottom: '20px', width: `${CARD_W}px` }
+    cardStyle.value = dockStyle(target, vw, vh)
     if (!target) return
   }
-  const r = target.getBoundingClientRect()
+  // Высокий элемент (сетка недели) виден частично: рамка и подсказка — по видимой части,
+  // рамка не заходит на шапку сайта.
+  const box = target.getBoundingClientRect()
+  const header = target.closest('dialog[open]') ? 0 : Math.max(0, document.querySelector('.site-header')?.getBoundingClientRect().bottom || 0)
+  const visTop = Math.max(box.top, header + 8)
+  const visBottom = Math.max(Math.min(box.bottom, vh - 8), visTop)
+  const r = { left: box.left, right: box.right, width: box.width, top: visTop, bottom: visBottom, height: visBottom - visTop }
   ring.value = { left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px` }
   if (vw < 640) return
   docked.value = false
@@ -176,17 +185,47 @@ function layout(target) {
     top = clamp(r.top + r.height / 2 - h / 2, EDGE, vh - h - EDGE)
   } else {
     docked.value = true
-    cardStyle.value = { right: '20px', bottom: '20px', width: `${CARD_W}px` }
+    cardStyle.value = dockStyle(target, vw, vh)
     return
   }
   cardStyle.value = { left: `${left}px`, top: `${top}px`, width: `${CARD_W}px` }
 }
 
+// Места для подсказки рядом с целью нет: из углов экрана выбираем тот, где карточка
+// не закрывает кнопки и поля цели (у окон и форм они обычно внизу справа).
+function dockStyle(target, vw, vh) {
+  const narrow = vw < 640
+  const h = document.querySelector('[data-onb-card]')?.offsetHeight || 170
+  const w = narrow ? vw - EDGE * 2 : CARD_W
+  const inModal = !!target?.closest('dialog[open]')
+  const headerBottom = inModal ? 0 : Math.max(0, document.querySelector('.site-header')?.getBoundingClientRect().bottom || 0)
+  const topY = headerBottom + EDGE
+  const corners = narrow
+    ? [{ x: EDGE, y: vh - EDGE - h, s: { left: `${EDGE}px`, right: `${EDGE}px`, bottom: `${EDGE}px` } },
+       { x: EDGE, y: topY, s: { left: `${EDGE}px`, right: `${EDGE}px`, top: `${topY}px` } }]
+    : [{ x: vw - 20 - w, y: vh - 20 - h, s: { right: '20px', bottom: '20px', width: `${w}px` } },
+       { x: 20, y: vh - 20 - h, s: { left: '20px', bottom: '20px', width: `${w}px` } },
+       { x: vw - 20 - w, y: topY, s: { right: '20px', top: `${topY}px`, width: `${w}px` } },
+       { x: 20, y: topY, s: { left: '20px', top: `${topY}px`, width: `${w}px` } }]
+  if (!target) return corners[0].s
+  const controls = [...target.querySelectorAll('button, a[href], input, select, textarea, [role="tab"]')]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width && r.height)
+  const covered = (c) => controls.filter((r) => r.right > c.x && r.left < c.x + w && r.bottom > c.y && r.top < c.y + h).length
+  let best = corners[0]
+  let bestScore = covered(best)
+  for (const c of corners.slice(1)) {
+    const score = covered(c)
+    if (score < bestScore) { best = c; bestScore = score }
+  }
+  return best.s
+}
+
 function visible(sel) {
-  const el = document.querySelector(sel)
-  if (!el) return false
-  const r = el.getBoundingClientRect()
-  return r.width > 0 || r.height > 0
+  return [...document.querySelectorAll(sel)].some((el) => {
+    const r = el.getBoundingClientRect()
+    return r.width > 0 || r.height > 0
+  })
 }
 
 function tick() {
@@ -194,6 +233,7 @@ function tick() {
   if (!st || !run.value || !item.value) return
   if (offRoute.value) {
     ring.value = null
+    layer.value = 'body'
     layout(null)
     return
   }
@@ -204,6 +244,8 @@ function tick() {
     if (r.top < 70 || r.bottom > window.innerHeight - 40) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
   if (!target) ring.value = null
+  const modal = target?.closest('dialog[open]') || null
+  if ((modal || 'body') !== layer.value) layer.value = modal || 'body'
   layout(target)
   const until = st.until || {}
   if (until.sel && visible(until.sel)) return advance()
@@ -222,6 +264,10 @@ watch([userId, role], ([id, r], old) => {
   onb.load(id, r)
 }, { immediate: true })
 
+// Страница сообщила об изменении данных (ответ на заявку) — проверить шаг сразу, не ждать опроса.
+watch(onb.dataVersion, () => {
+  if (step.value?.until?.check && !run.value?.replay) pollCheck()
+})
 watch(() => [run.value?.key, run.value?.step, run.value?.replay], () => {
   ring.value = null
   if (run.value) enterStep()

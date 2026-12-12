@@ -1,12 +1,12 @@
 <template>
-  <div class="side-block">
+  <div class="side-block" data-onb="booking-creator">
     <div class="side-head">
       <h3 class="side-title">Создать бронь</h3>
       <button type="button" class="icon-btn icon-btn--add" @click="addSlot" title="Добавить слот" aria-label="Добавить слот">+</button>
     </div>
     <form class="create-form" @submit.prevent="handleCreate" novalidate>
       <div class="slots-scroll">
-        <div v-for="(slot, si) in slots" :key="si" class="slot">
+        <div v-for="(slot, si) in slots" :key="si" class="slot" data-onb="booking-form">
           <div class="slot-head">
             <span class="slot-label">Бронь</span>
             <button type="button" class="icon-btn icon-btn--xs icon-btn--remove" @click="removeSlot(si)" title="Удалить слот" aria-label="Удалить слот">−</button>
@@ -73,6 +73,7 @@
 // пропсы (структурных замен массива нет), валидация и создание — здесь.
 import { ref, reactive, watch } from 'vue'
 import { createBookings } from '../../../logic/actions/index.js'
+import { useOnboarding } from '../../composables/index.js'
 import { logInfo, logError } from '../../../logic/logger/index.js'
 import { WEEKDAY_ORDER, WEEKDAY_LABELS, WEEKDAY_SHORT, RULE_LABELS, ruleRequiresTargets } from '../../../logic/constants/index.js'
 import { toMin, hasOverlap } from '../../../logic/utils/index.js'
@@ -200,6 +201,7 @@ async function handleCreate() {
       })
     }
     if (created > 0) {
+      useOnboarding().signal('bookings:created')
       props.slots.splice(0, props.slots.length)
       Object.keys(slotErrors).forEach((k) => delete slotErrors[k])
       overlapErr.value = ''

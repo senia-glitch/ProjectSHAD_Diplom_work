@@ -1454,7 +1454,7 @@ async function busy(button, fn) {
 /* ---------- репетитор ---------- */
 async function pageTeacherTests() {
   const { items } = await api('/teacher/tests');
-  const add = el('a', { class: 'btn primary', href: '/testing/new' }, icon('add'), 'Создать тест');
+  const add = el('a', { class: 'btn primary', href: '/testing/new', 'data-onb': 'testing-create' }, icon('add'), 'Создать тест');
   if (!items.length) return el('div', {}, head('Мои тесты', 'Создавайте тесты и выдавайте доступ ученикам'), empty('Тестов пока нет.', add));
   return el('div', {}, head('Мои тесты', 'Создавайте тесты и выдавайте доступ ученикам', add),
     el('div', { class: 'cards' }, items.map(t => el('article', { class: 'tcard' },
@@ -1516,7 +1516,7 @@ async function pageTestEditor(id) {
       host.navigate(`/testing/${saved.id}`);
     } catch (error) { err.textContent = error.message; err.hidden = false; err.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   });
-  const root = el('div', { class: 'stack' },
+  const root = el('div', { class: 'stack', 'data-onb': 'testing-editor' },
     head(id ? 'Редактирование теста' : 'Новый тест', id ? 'Сохранение создаёт новую версию теста' : 'Соберите тест из заданий разных типов',
       el('a', { class: 'btn ghost', href: id ? `/testing/${id}` : '/testing', text: 'Отмена' }), save),
     el('section', { class: 'form-card stack-sm' },
@@ -1526,7 +1526,7 @@ async function pageTestEditor(id) {
         el('label', {}, 'Порог «замечательно», %', excellent)),
       el('p', { class: 'hint', text: 'Оценка выставляется автоматически по доле баллов за задания с правильным ответом. Задания без правильного ответа оценивает репетитор.' })),
     err, list,
-    el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn ghost', onclick: addTask }, icon('add'), 'Добавить задание')));
+    el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn ghost', 'data-onb': 'testing-add-task', onclick: addTask }, icon('add'), 'Добавить задание')));
   // Ошибка проверки относится к прежнему состоянию формы: любая правка её снимает.
   root.addEventListener('input', () => { err.hidden = true; });
   return root;
@@ -1543,7 +1543,7 @@ async function pageTestOverview(id) {
       el('td', {}, el('label', { class: 'switch' }, el('input', { type: 'checkbox', role: 'switch', checked: s.enabled, 'aria-label': 'Доступ для ' + s.full_name,
         onchange: async (e) => {
           const box = e.target; box.disabled = true;
-          try { Object.assign(s, await api(`/teacher/tests/${id}/access/${s.student_id}`, { method: 'PUT', body: { enabled: box.checked } })); toast(box.checked ? 'Доступ открыт' : 'Доступ закрыт', 'ok'); }
+          try { Object.assign(s, await api(`/teacher/tests/${id}/access/${s.student_id}`, { method: 'PUT', body: { enabled: box.checked } })); if (box.checked) host.signal?.('testing:access-opened'); toast(box.checked ? 'Доступ открыт' : 'Доступ закрыт', 'ok'); }
           catch (error) { box.checked = !box.checked; toast(error.message, 'error'); }
           finally { box.disabled = false; }
         } }), el('span', { class: 'switch-ui' }))))))) : el('p', { class: 'muted pad', text: 'Связанных учеников пока нет. Добавьте их в разделе «Ученики».' }));
@@ -1562,9 +1562,9 @@ async function pageTestOverview(id) {
   return el('div', { class: 'stack' },
     head(test.title, `Версия ${test.version} · ${test.tasks.length} ${plural(test.tasks.length, 'задание', 'задания', 'заданий')} · пороги: хорошо ${test.good_percent}%, замечательно ${test.excellent_percent}%`,
       el('a', { class: 'btn ghost', href: `/testing/${id}/edit` }, icon('edit'), 'Изменить'), del),
-    el('section', { class: 'stack-sm' }, el('div', { class: 'toolbar slim' }, el('h2', { text: 'Доступ учеников' }),
+    el('section', { class: 'stack-sm', 'data-onb': 'testing-access' }, el('div', { class: 'toolbar slim' }, el('h2', { text: 'Доступ учеников' }),
       el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn small ghost', onclick: () => setAll(true), text: 'Открыть всем' }), el('button', { type: 'button', class: 'btn small ghost', onclick: () => setAll(false), text: 'Закрыть всем' }))), accessList),
-    el('section', { class: 'stack-sm' }, el('h2', { text: 'Результаты' }), resultsTable(results.items, true)));
+    el('section', { class: 'stack-sm', 'data-onb': 'testing-results' }, el('h2', { text: 'Результаты' }), resultsTable(results.items, true)));
 }
 
 function resultsTable(items, teacher) {
@@ -1625,9 +1625,9 @@ async function pageAvailable() {
   const { items } = await api('/student/tests');
   // В общем меню платформы один пункт «Тесты»: путь к результатам — со страницы тестов.
   const results = () => el('a', { class: 'btn ghost', href: '/testing/results' }, icon('chart'), 'Мои результаты');
-  if (!items.length) return el('div', {}, head('Тесты', 'Здесь появятся тесты, к которым репетитор откроет доступ', results()), empty('Доступных тестов пока нет.'));
+  if (!items.length) return el('div', { 'data-onb': 'testing-empty' }, head('Тесты', 'Здесь появятся тесты, к которым репетитор откроет доступ', results()), empty('Доступных тестов пока нет.'));
   return el('div', {}, head('Тесты', 'Тесты, к которым у вас есть доступ', results()),
-    el('div', { class: 'cards' }, items.map(t => el('article', { class: 'tcard' },
+    el('div', { class: 'cards', 'data-onb': 'testing-available' }, items.map(t => el('article', { class: 'tcard' },
       el('h2', {}, el('a', { class: 'card-link', href: `/testing/take/${t.id}`, text: t.title })),
       t.description ? el('p', { class: 'muted clamp2', text: markdownPlain(t.description) }) : null,
       el('div', { class: 'meta-row' }, t.owner_name ? el('span', { text: t.owner_name }) : null, el('span', { text: `${t.task_count} ${plural(t.task_count, 'задание', 'задания', 'заданий')}` }),
@@ -1649,7 +1649,7 @@ async function pageTake(id) {
     renderTask(t, { onChange: (v) => { answers[t.id] = v; dirty = true; updateProgress(); } })));
   updateProgress();
   leaveGuard = () => (dirty ? 'Ответы не отправлены. Уйти со страницы?' : '');
-  const submit = el('button', { type: 'button', class: 'btn primary' }, icon('check'), 'Завершить тест');
+  const submit = el('button', { type: 'button', class: 'btn primary', 'data-onb': 'testing-submit' }, icon('check'), 'Завершить тест');
   submit.onclick = () => busy(submit, async () => {
     const left = test.tasks.length - Object.keys(answers).filter(k => filled(answers[k])).length;
     if (!(await askConfirm('Завершить тест?', left ? `Не отвечено заданий: ${left}. После отправки изменить ответы нельзя.` : 'После отправки изменить ответы нельзя.', { okText: 'Отправить ответы' }))) return;
@@ -1678,7 +1678,7 @@ async function pageMyResults() {
 
 async function pageMyResult(id) {
   const a = await api(`/student/results/${id}`);
-  return el('div', { class: 'stack' }, head(a.test_title, 'Результат прохождения', el('a', { class: 'btn ghost', href: '/testing/results', text: 'Все результаты' })), attemptView(a, false));
+  return el('div', { class: 'stack', 'data-onb': 'testing-my-result' }, head(a.test_title, 'Результат прохождения', el('a', { class: 'btn ghost', href: '/testing/results', text: 'Все результаты' })), attemptView(a, false));
 }
 
 export const testingPages = {

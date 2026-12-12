@@ -1,15 +1,15 @@
 <template>
-  <div class="side-block side-block--create">
+  <div class="side-block side-block--create" data-onb="lesson-creator">
     <div class="side-head">
       <h3 class="side-title">Создать урок</h3>
       <button v-if="slots.length" type="button" class="icon-btn icon-btn--add" title="Добавить форму урока" aria-label="Добавить форму урока" @click="addSlot"><UiIcon name="plus" /></button>
     </div>
     <div v-if="!slots.length" class="creator-empty">
       <p>Выберите дату, время и ученика. Урок появится в вашем расписании.</p>
-      <button type="button" class="btn btn--pri btn--full" @click="addSlot"><UiIcon name="plus" />Добавить урок</button>
+      <button type="button" class="btn btn--pri btn--full" data-onb="lesson-add" @click="addSlot"><UiIcon name="plus" />Добавить урок</button>
     </div>
     <div v-else class="slots-scroll">
-      <div v-for="(slot, i) in slots" :key="slot.key" class="slot">
+      <div v-for="(slot, i) in slots" :key="slot.key" class="slot" data-onb="lesson-form">
         <div class="slot-head">
           <span class="slot-num">Форма {{ i + 1 }}</span>
                   <button type="button" class="icon-btn icon-btn--xs icon-btn--remove" title="Убрать форму" @click="removeSlot(i)" aria-label="Убрать форму">−</button>
@@ -74,6 +74,7 @@
 // слот-эмиты выше). Создание — через actions, превью — через utils.
 import { ref, watch } from 'vue'
 import { UiIcon } from '../../components/index.js'
+import { useOnboarding } from '../../composables/index.js'
 import DateTimesEditor from './DateTimesEditor.vue'
 import WeekdaysEditor from './WeekdaysEditor.vue'
 import LessonPreview from './LessonPreview.vue'
@@ -88,6 +89,7 @@ const props = defineProps({
   saving: { type: Boolean, default: false },
 })
 const emit = defineEmits(['clear', 'update:saving'])
+const onboarding = useOnboarding()
 
 const createGeneralErr = ref('')
 
@@ -184,6 +186,7 @@ async function handleCreate() {
         participantIds: participantIdsOf(slot),
       })
       for (const lessonId of lessonIds) logInfo('schedule', 'create:ok', { lesson_id: lessonId })
+      if (created) onboarding.signal('schedule:lessons-created')
       const failures = failed.map((f) => {
         if (f.kind === 'participant' && !f.network) {
           return `урок создан, ученик — ${f.message || 'Ошибка'}`

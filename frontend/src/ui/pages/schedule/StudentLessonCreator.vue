@@ -1,5 +1,5 @@
 <template>
-  <div class="side-block side-block--create">
+  <div class="side-block side-block--create" data-onb="lesson-creator">
     <div class="side-head">
       <h3 class="side-title">Новый урок</h3>
       <button v-if="slots.length" type="button" class="icon-btn icon-btn--add" title="Добавить форму урока" aria-label="Добавить форму урока" @click="addSlot"><UiIcon name="plus" /></button>
@@ -23,10 +23,10 @@
     <div v-if="weekErr" class="ferr">{{ weekErr }}</div>
     <div v-if="!slots.length" class="creator-empty">
       <p>Выберите репетитора и удобное время из доступных окон.</p>
-      <button type="button" class="btn btn--pri btn--full" @click="addSlot"><UiIcon name="plus" />Записаться на урок</button>
+      <button type="button" class="btn btn--pri btn--full" data-onb="lesson-add" @click="addSlot"><UiIcon name="plus" />Записаться на урок</button>
     </div>
     <div v-else class="slots-scroll">
-      <div v-for="(slot, i) in slots" :key="slot.key" class="slot">
+      <div v-for="(slot, i) in slots" :key="slot.key" class="slot" data-onb="lesson-form">
         <div class="slot-head">
           <span class="slot-num">Форма {{ i + 1 }}</span>
           <button type="button" class="icon-btn icon-btn--xs icon-btn--remove" title="Убрать форму" @click="removeSlot(i)" aria-label="Убрать форму">−</button>
@@ -99,6 +99,7 @@
 // забываются при смене настроек формы (touch).
 import { ref, watch, computed } from 'vue'
 import { UiIcon } from '../../components/index.js'
+import { useOnboarding } from '../../composables/index.js'
 import StudentDateRows from './StudentDateRows.vue'
 import StudentWeekRows from './StudentWeekRows.vue'
 import StudentLessonPreview from './StudentLessonPreview.vue'
@@ -331,6 +332,7 @@ async function handleCreate() {
         tutorUserId: slot.tutor_user_id,
       })
       for (const lessonId of lessonIds) logInfo('schedule', 'studentCreate:ok', { lesson_id: lessonId })
+      if (created) useOnboarding().signal('schedule:lessons-created')
       const failures = failed.map(
         (f) => `${fmtPreview(f.start, f.end)}: ${f.message || 'Ошибка'}`,
       )

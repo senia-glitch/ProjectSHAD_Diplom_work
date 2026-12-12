@@ -1,5 +1,5 @@
 <template>
-  <dialog ref="dialogRef" class="dlg rm-dlg" :aria-labelledby="titleId" @close="$emit('closed')">
+  <dialog ref="dialogRef" class="dlg rm-dlg" data-onb="card-editor" :aria-labelledby="titleId" @close="$emit('closed')">
     <form method="dialog" class="rm-form" @submit.prevent="save">
       <header class="rm-dlg-head">
         <div class="rm-dlg-title">
@@ -100,7 +100,7 @@
               placeholder="Комментарий или ссылка на работу (необязательно)"
             ></textarea>
             <div class="rm-hw-actions">
-              <button type="button" class="btn primary small" :disabled="busy" @click="mark"><UiIcon name="check" /> Выполнил</button>
+              <button type="button" class="btn primary small" data-onb="homework-done" :disabled="busy" @click="mark"><UiIcon name="check" /> Выполнил</button>
             </div>
           </template>
         </div>
@@ -150,6 +150,7 @@
 // Карточка дорожной карты: создание и правка (репетитор) или просмотр (ученик).
 // open(card | null, lane) — открыть; сохранение и удаление — через действия logic.
 import { computed, reactive, ref } from 'vue'
+import { useOnboarding } from '../../composables/index.js'
 import { MarkdownField, UiIcon } from '../../components/index.js'
 import MarkdownView from '../../components/MarkdownView.vue'
 import {
@@ -265,6 +266,7 @@ async function save() {
         due_date: form.is_homework && form.due_date ? form.due_date : null,
       })
     }
+    useOnboarding().signal('roadmap:card-saved')
     close()
   } catch (e) {
     error.value = e.message || 'Не удалось сохранить карточку'
@@ -293,6 +295,7 @@ async function mark() {
   error.value = ''
   try {
     card.value = await markHomeworkDone(card.value.id, doneNote.value)
+    useOnboarding().signal('roadmap:homework-done')
   } catch (e) {
     error.value = e.message || 'Не удалось отметить задание'
   } finally {

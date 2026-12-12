@@ -4,10 +4,11 @@
       <div class="page-header">
         <div class="page-title-row">
           <h1 class="page-title">Настройки репетитора</h1>
-          <button type="button" class="help-btn" title="Как пользоваться страницей" @click="showTour = true">?</button>
+          <HelpButton block="settings" tour @tour="showTour = true" />
         </div>
         <p class="page-desc">Управление параметрами репетитора</p>
       </div>
+      <GuideOffer block="settings" />
       <SettingsTour v-if="showTour" @close="showTour = false" />
 
       <div v-if="loading" class="loading">Загрузка...</div>
@@ -79,7 +80,7 @@
         </section>
 
         <!-- === Возможности учеников === -->
-        <section class="card">
+        <section class="card" data-onb="settings-students">
           <h2 class="card-title">Возможности учеников</h2>
           <div class="form-col">
             <div class="toggle-row">
@@ -132,7 +133,7 @@
         </section>
 
         <!-- === Ссылки по умолчанию === -->
-        <section class="card">
+        <section class="card" data-onb="settings-links">
           <h2 class="card-title">Ссылки по умолчанию для новых учеников</h2>
           <div class="links-list">
             <div v-for="(link, i) in form.default_links" :key="i" class="link-row">
@@ -147,7 +148,7 @@
         </section>
 
         <!-- === Оплата новых учеников === -->
-        <section class="card">
+        <section class="card" data-onb="settings-pay">
           <h2 class="card-title">Оплата новых учеников</h2>
           <div class="frow">
             <label class="fl">Стоимость времени
@@ -173,7 +174,7 @@
         </section>
 
         <!-- === Save === -->
-        <div class="save-bar">
+        <div class="save-bar" data-onb="settings-save">
           <div v-if="saveMsg" class="fmsg fmsg--ok">{{ saveMsg }}</div>
           <div v-if="saveErr" class="fmsg fmsg--err" role="alert">{{ saveErr }}</div>
           <button type="button" class="btn btn--gry" @click="handleReset" :disabled="saving">
@@ -215,7 +216,9 @@
 import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import SettingsTour from './SettingsTour.vue'
-import { useUser, useLogout, useEscapeKey, setNavMode, navModeFromScheduleType } from '../../composables/index.js'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
+import { useUser, useLogout, useEscapeKey, useOnboarding, setNavMode, navModeFromScheduleType } from '../../composables/index.js'
 import { loadTutorProfile, loadTutorStudents, saveTutorSettings } from '../../../logic/actions/index.js'
 import { logInfo, logError } from '../../../logic/logger/index.js'
 import { TIMEZONES, WORK_STATUSES, SCHEDULE_TYPES } from '../../../logic/constants/index.js'
@@ -430,6 +433,7 @@ async function handleSave() {
     })
     applyProfile(data)
     saveMsg.value = 'Настройки сохранены'
+    useOnboarding().signal('settings:saved')
     logInfo('settings', 'save:ok')
     setTimeout(() => saveMsg.value = '', 3000)
   } catch (e) {

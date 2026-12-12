@@ -4,10 +4,11 @@
       <div class="page-header">
         <div class="page-title-row">
           <h1 class="page-title">Расписание</h1>
-          <button type="button" class="help-btn" title="Как пользоваться страницей" @click="showTour = true">?</button>
+          <HelpButton block="schedule" tour @tour="showTour = true" />
         </div>
         <p class="page-desc">Управление уроками по дням недели</p>
       </div>
+      <GuideOffer block="schedule" />
       <ScheduleTour v-if="showTour" @close="showTour = false" />
 
       <div class="view-toggle" role="group" aria-label="Вид расписания">
@@ -60,6 +61,7 @@
         <div v-if="loading" class="loading">Загрузка...</div>
         <div v-else class="schedule-layout">
           <ScheduleGrid
+            data-onb="schedule-grid"
             :lessons="lessons"
             :dim-bookings="dimBookings"
             :free-windows="role === 'student' ? freeWindows : []"
@@ -157,6 +159,8 @@ import ScheduleInfoPanel from './ScheduleInfoPanel.vue'
 import LessonCreator from './LessonCreator.vue'
 import StudentLessonCreator from './StudentLessonCreator.vue'
 import ScheduleTour from './ScheduleTour.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import MonthGrid from '../calendar/MonthGrid.vue'
 import { UiIcon, ReasonDialog } from '../../components/index.js'
 import { cancelLessonAsStudent, confirmLessonRequest, rejectLessonRequest } from '../../../logic/actions/index.js'

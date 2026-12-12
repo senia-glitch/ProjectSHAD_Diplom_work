@@ -16,7 +16,7 @@
         </div>
       </template>
     </div>
-    <form v-if="canWrite" class="thread-form" @submit.prevent="send">
+    <form v-if="canWrite" class="thread-form" data-onb="chat-form" @submit.prevent="send">
       <textarea
         ref="inputRef"
         v-model="text"
@@ -39,6 +39,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { loadChatThread, markChatRead, onChatEvent, sendChatMessage, setOpenChat } from '../../../logic/actions/index.js'
 import { useAuthStore, useChatStore } from '../../../logic/store/index.js'
+import { useOnboarding } from '../../composables/index.js'
 
 const props = defineProps({
   partnerId: { type: Number, required: true },
@@ -114,6 +115,7 @@ async function send() {
   sendError.value = ''
   try {
     await sendChatMessage(props.partnerId, value)
+    useOnboarding().signal('chat:sent')
     text.value = ''
     nextTick(autosize)
     scrollToEnd()

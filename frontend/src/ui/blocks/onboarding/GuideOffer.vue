@@ -2,8 +2,8 @@
   <div v-if="offer" class="go" role="status" data-onb-offer>
     <span class="go-text"><b>Подсказка по шагам:</b> {{ offer.title }}. {{ offer.summary }}</span>
     <span class="go-btns">
-      <button type="button" class="btn btn--pri btn--sm" @click="onb.start(offer.key)">Показать</button>
-      <button type="button" class="btn btn--gry btn--sm" @click="dismiss">Не сейчас</button>
+      <button type="button" class="btn btn--pri btn--sm primary small" @click="onb.start(offer.key)">Показать</button>
+      <button type="button" class="btn btn--gry btn--sm ghost small" @click="dismiss">Не сейчас</button>
     </span>
   </div>
 </template>

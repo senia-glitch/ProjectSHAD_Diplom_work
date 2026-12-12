@@ -1,5 +1,5 @@
 <template>
-  <section ref="rootRef" class="pp rm" :class="{ 'rm--compact': compact }" :aria-label="ariaLabel">
+  <section ref="rootRef" class="pp rm" data-onb="roadmap-board" :class="{ 'rm--compact': compact }" :aria-label="ariaLabel">
     <div v-if="error && !map" class="notice error" role="alert">{{ error }}</div>
     <div v-else-if="!map" class="skeleton tall" aria-hidden="true"></div>
     <template v-else>
@@ -9,7 +9,7 @@
           <router-link v-if="fullLink" :to="fullLink" class="ibtn bordered" data-tip="На всю страницу" aria-label="Открыть карту на всю страницу">
             <UiIcon name="open" />
           </router-link>
-          <button v-if="editable" type="button" class="btn ghost small" @click="openNew('planned', true)">
+          <button v-if="editable" type="button" class="btn ghost small" data-onb="roadmap-homework" @click="openNew('planned', true)">
             <UiIcon name="pin" /> Задание
           </button>
           <button v-if="editable" type="button" class="btn primary small" @click="openNew('inbox')">

@@ -60,7 +60,7 @@
 
           <p v-if="isAuthor" class="muted small comment-rule">Вы автор записи: можно ответить на каждый комментарий один раз.</p>
           <p v-else-if="myComment" class="muted small comment-rule">Вы уже оставили комментарий. Изменить его нельзя — удалите и напишите заново.</p>
-          <form v-else class="comment-form stack-sm" @submit.prevent="handleComment">
+          <form v-else class="comment-form stack-sm" data-onb="blog-comment-form" @submit.prevent="handleComment">
             <label>Ваш комментарий
               <textarea v-model="text" rows="3" maxlength="3000" required></textarea>
             </label>
@@ -80,7 +80,7 @@ import MainLayout from '../../blocks/layout/MainLayout.vue'
 import { UiIcon, UserAvatar } from '../../components/index.js'
 import MarkdownView from '../../components/MarkdownView.vue'
 import LikeButton from './LikeButton.vue'
-import { useLogout, useUser } from '../../composables/index.js'
+import { useLogout, useOnboarding, useUser } from '../../composables/index.js'
 import { addComment, deleteComment, likePost, loadPost } from '../../../logic/actions/index.js'
 import { useAuthStore } from '../../../logic/store/index.js'
 import { askConfirm, toast } from '../../legacy/testing/kit.js'
@@ -155,6 +155,7 @@ async function handleComment() {
   sending.value = true
   try {
     comments.value = [...comments.value, await addComment(post.value.id, text.value.trim())]
+    useOnboarding().signal('blog:commented')
     text.value = ''
   } catch (e) {
     commentError.value = e.message || 'Не удалось отправить комментарий'

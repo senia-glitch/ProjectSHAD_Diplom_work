@@ -4,6 +4,7 @@ import { loadLessonDetails, setParticipantPaid, loadTutorStudents } from '../../
 import { useRosterStore } from '../../../logic/store/index.js'
 import { buildPaymentRows, filterPaymentRows, summarizePayments } from '../../../logic/utils/index.js'
 import { logError } from '../../../logic/logger/index.js'
+import { useOnboarding } from '../../composables/index.js'
 
 // ISO-дата из локальных полей: toISOString() сдвигает локальную полночь
 // на день назад в таймзонах восточнее UTC — дефолтный месяц оплат
@@ -61,6 +62,7 @@ export function usePaymentsPage({ root = false } = {}) {
     togglingId.value = row.lesson_id + ':' + row.student_id
     try {
       await setParticipantPaid(row.lesson_id, row.student_user_id, !row.paid)
+      useOnboarding().signal('payments:toggled')
       await reload()
     } catch (e) {
       error.value = e.message || 'Не удалось изменить оплату'

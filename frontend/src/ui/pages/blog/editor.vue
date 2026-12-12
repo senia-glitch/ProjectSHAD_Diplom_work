@@ -8,7 +8,7 @@
         </div>
         <div class="row">
           <button type="button" class="btn ghost" :disabled="saving" @click="save('draft')">Сохранить черновик</button>
-          <button type="button" class="btn primary" :disabled="saving" @click="save('published')">
+          <button type="button" class="btn primary" data-onb="blog-publish" :disabled="saving" @click="save('published')">
             {{ form.status === 'published' && postId ? 'Сохранить' : 'Опубликовать' }}
           </button>
         </div>
@@ -18,7 +18,7 @@
       <div v-if="error" class="notice error save-error" role="alert">{{ error }}</div>
       <div v-if="loadError" class="notice error" role="alert">{{ loadError }}</div>
       <div v-else class="split">
-        <form class="form-card stack-sm" @submit.prevent="save(form.status)">
+        <form class="form-card stack-sm" data-onb="blog-editor" @submit.prevent="save(form.status)">
           <label>Заголовок <input ref="titleInput" v-model="form.title" type="text" maxlength="200" required :aria-invalid="titleInvalid" :class="{ 'input-invalid': titleInvalid }"></label>
           <label>Текст
             <span ref="toolbarSlot" class="md-toolbar-slot"></span>
@@ -47,7 +47,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import MarkdownView from '../../components/MarkdownView.vue'
-import { useLogout, useUser } from '../../composables/index.js'
+import { useLogout, useOnboarding, useUser } from '../../composables/index.js'
 import { loadPost, savePost } from '../../../logic/actions/index.js'
 import { askConfirm, mdToolbar, toast } from '../../legacy/testing/kit.js'
 
@@ -95,6 +95,7 @@ async function save(status) {
     form.status = saved.status
     snapshot = state()
     toast(status === 'published' ? 'Запись опубликована' : 'Черновик сохранён', 'ok')
+    if (saved.status === 'published') useOnboarding().signal('blog:published')
     if (!postId.value) router.replace(`/blog/manage/${saved.id}`)
     document.title = 'Редактирование · Блог · SHAD'
   } catch (e) {

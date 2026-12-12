@@ -20,7 +20,7 @@
 
       <template v-else-if="lesson">
         <!-- ===== Вход на занятие ===== -->
-        <section class="join" :class="`join--${phase.kind}`" aria-labelledby="join-title">
+        <section class="join" :class="`join--${phase.kind}`" data-onb="lesson-join" aria-labelledby="join-title">
           <div class="join-state">
             <span class="join-icon" aria-hidden="true"><UiIcon :name="phaseIcon" /></span>
             <div>
@@ -79,7 +79,7 @@
         <div class="lesson-grid" :class="{ 'lesson-grid--solo': !showMain }">
           <div v-if="showMain" class="lesson-main">
             <!-- ===== Итог урока: пишет репетитор, читают участники ===== -->
-            <LessonSummary v-if="showSummary" :lesson="lesson" :editable="isTutor" @saved="(s) => Object.assign(lesson, s)" />
+            <LessonSummary v-if="showSummary" data-onb="lesson-summary" :lesson="lesson" :editable="isTutor" @saved="(s) => Object.assign(lesson, s)" />
 
             <!-- ===== Участники и оплаты (репетитор) ===== -->
             <section v-if="isTutor" class="panel">

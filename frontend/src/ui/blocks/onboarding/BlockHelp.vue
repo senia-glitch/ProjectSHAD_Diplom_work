@@ -18,14 +18,14 @@
           </div>
           <div v-if="g.post" class="bh-post"><MarkdownView :source="g.post" /></div>
           <div class="bh-actions">
-            <button v-if="running === g.key" type="button" class="btn btn--gry btn--sm" @click="stop">Остановить</button>
-            <button v-else-if="g.status === 'done' || g.status === 'data'" type="button" class="btn btn--gry btn--sm" @click="begin(g.key, true)">Пройти снова</button>
-            <button v-else type="button" class="btn btn--pri btn--sm" @click="begin(g.key, false)">Пройти по шагам</button>
+            <button v-if="running === g.key" type="button" class="btn btn--gry btn--sm ghost small" @click="stop">Остановить</button>
+            <button v-else-if="g.status === 'done' || g.status === 'data'" type="button" class="btn btn--gry btn--sm ghost small" @click="begin(g.key, true)">Пройти снова</button>
+            <button v-else type="button" class="btn btn--pri btn--sm primary small" @click="begin(g.key, false)">Пройти по шагам</button>
           </div>
         </div>
         <p v-if="!list.length" class="bh-empty">Для вашей роли в этом разделе подсказок пока нет.</p>
 
-        <div class="bh-foot">
+        <div v-if="tour" class="bh-foot">
           <button type="button" class="bh-tour" @click="emit('tour')">Обзор страницы: что где находится</button>
         </div>
       </div>
@@ -44,6 +44,7 @@ import { guideFor, guideStatus } from '../../composables/onboardingCatalog.js'
 const props = defineProps({
   block: { type: String, required: true },
   title: { type: String, required: true },
+  tour: { type: Boolean, default: false },
 })
 const emit = defineEmits(['close', 'tour'])
 const STATUS = { done: 'Пройден', data: 'Уже выполнен', dismissed: 'Скрыт', new: 'Не пройден' }

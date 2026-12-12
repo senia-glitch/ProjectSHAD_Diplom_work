@@ -1,5 +1,5 @@
 <template>
-  <section v-if="items.length" class="hw" aria-labelledby="hw-title">
+  <section v-if="items.length" class="hw" data-onb="homework-list" aria-labelledby="hw-title">
     <header class="hw-head">
       <h2 id="hw-title">Задания <small>{{ active.length }}</small></h2>
       <button v-if="done.length" type="button" class="btn ghost small" :aria-expanded="showDone" @click="showDone = !showDone">

@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from core import NotFoundError  # noqa: E402
 
 from app.scenarios.onboarding.guides import (  # noqa: E402
-    SCENARIOS, AdminOnboardingPosts, AdminOnboardingPostSave, OnboardingAdminActorDTO, OnboardingListScenario,
+    BLOCKS, SCENARIOS, AdminOnboardingPosts, AdminOnboardingPostSave, OnboardingAdminActorDTO, OnboardingListScenario,
     OnboardingMeDTO, OnboardingPostSaveDTO, OnboardingProgressDTO, OnboardingProgressScenario,
 )
 
@@ -69,7 +69,11 @@ def test_catalog_is_filtered_by_role():
     tutor = listing(db)
     assert [i.key for i in tutor] == [s['key'] for s in SCENARIOS if s['role'] == 'tutor']
     assert tutor[0].block_title == 'Ученики' and tutor[0].state is None and tutor[0].post == ''
-    assert listing(db, 'student', STUDENT) == []
+    student = listing(db, 'student', STUDENT)
+    assert [i.key for i in student] == [s['key'] for s in SCENARIOS if s['role'] == 'student']
+    assert student and not {i.key for i in student} & {i.key for i in tutor}
+    # У каждого блока каталога есть название, у каждой роли — сценарии во всех её блоках.
+    assert all(s['block'] in BLOCKS for s in SCENARIOS)
 
 
 def test_progress_done_and_replay_reset():

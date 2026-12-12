@@ -3,7 +3,10 @@
     <div class="upcoming-page">
       <div class="page-header">
         <div class="page-title-row">
-          <h1 class="page-title">Ближайшие уроки</h1>
+          <div class="title-with-help">
+            <h1 class="page-title">Ближайшие уроки</h1>
+            <HelpButton block="schedule" />
+          </div>
           <router-link to="/schedule" class="btn btn--gry btn--sm">К расписанию</router-link>
         </div>
         <p class="page-desc">
@@ -12,6 +15,7 @@
         </p>
       </div>
 
+      <GuideOffer block="schedule" />
       <div v-if="loading" class="loading">Загрузка...</div>
       <div v-else-if="error" class="fmsg fmsg--err">{{ error }}</div>
 
@@ -21,7 +25,7 @@
           <router-link to="/schedule" class="btn btn--pri btn--sm">{{ role === 'student' ? 'Записаться на урок' : 'Открыть расписание' }}</router-link>
         </div>
 
-        <section v-for="day in days" :key="day.date" class="day-block" :aria-labelledby="`day-${day.date}`">
+        <section v-for="day in days" :key="day.date" data-onb="upcoming-list" class="day-block" :aria-labelledby="`day-${day.date}`">
           <h2 :id="`day-${day.date}`" class="day-title">{{ day.label }}</h2>
           <article v-for="l in day.lessons" :key="l.lesson_id" class="lesson-card" :class="`lesson-card--${l.status.toLowerCase()}`">
             <div class="lesson-main">
@@ -41,7 +45,7 @@
               </a>
             </div>
             <div class="lesson-actions">
-              <router-link :to="`/lessons/${l.lesson_id}`" class="btn btn--gry btn--sm">Открыть урок</router-link>
+              <router-link :to="`/lessons/${l.lesson_id}`" class="btn btn--gry btn--sm" data-onb="upcoming-open">Открыть урок</router-link>
               <template v-if="role === 'tutor' && l.status === 'PENDING'">
                 <button type="button" class="btn btn--pri btn--sm" :disabled="busy" @click="confirm(l)">Подтвердить</button>
                 <button type="button" class="btn btn--dan btn--sm" :disabled="busy" @click="openDecision('reject', l)">Отклонить</button>
@@ -95,6 +99,8 @@
 // Раздел «Ближайшие уроки» (группа «Занятия»): неделя вперёд, быстрые действия, история отмен.
 import { ref, computed, onMounted } from 'vue'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import { LessonNotes, ReasonDialog, UiIcon } from '../../components/index.js'
 import { useUser, useLogout } from '../../composables/index.js'
 import {

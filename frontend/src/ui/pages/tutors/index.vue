@@ -5,20 +5,22 @@
         <div class="page-title-row">
           <h1 class="page-title">Репетиторы</h1>
           <span class="header-actions">
-            <button type="button" class="help-btn" title="Как пользоваться страницей" @click="showTour = true">?</button>
-            <button class="btn btn--pri" @click="showAddModal = true">Добавить репетитора</button>
+            <HelpButton block="tutors" tour @tour="showTour = true" />
+            <button class="btn btn--pri" data-onb="tutors-add" @click="showAddModal = true">Добавить репетитора</button>
           </span>
         </div>
         <p class="page-desc">Репетиторы и их настройки</p>
-        <p v-if="myCode" class="my-code">Ваш личный код: <span class="mono">{{ myCode }}</span> — сообщите его репетитору для связи</p>
+        <p v-if="myCode" class="my-code" data-onb="tutors-code">Ваш личный код: <span class="mono">{{ myCode }}</span> — сообщите его репетитору для связи</p>
       </div>
+      <GuideOffer block="tutors" />
       <TutorsTour v-if="showTour" @close="showTour = false" />
       <div class="content-grid">
-        <div class="list-panel">
+        <div class="list-panel" data-onb="tutors-list">
           <div
             v-for="c in configurations"
             :key="c.config_id"
             class="list-item"
+            :data-onb="c.status === 'PENDING' ? 'tutors-pending' : null"
             :class="{ active: selected?.config_id === c.config_id }"
             @click="selectConfig(c)"
           >
@@ -40,7 +42,7 @@
           <div v-if="loading" class="loading">Загрузка...</div>
         </div>
 
-        <div class="detail-panel" v-if="selected">
+        <div class="detail-panel" v-if="selected" data-onb="tutors-detail">
           <div class="detail-header">
             <h2>{{ selectedDetail?.tutor_full_name || selected.tutor_username || 'Загрузка...' }}</h2>
             <button class="btn btn--dan btn--sm" @click="deleteConfig">Удалить</button>
@@ -157,10 +159,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import TutorsTour from './TutorsTour.vue'
-import { useUser, useLogout, useEscapeKey } from '../../composables/index.js'
+import HelpButton from '../../blocks/onboarding/HelpButton.vue'
+import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
+import { useUser, useLogout, useEscapeKey, useOnboarding } from '../../composables/index.js'
 import {
   loadStudentConfigurations,
   loadStudentConfiguration,
@@ -190,6 +194,7 @@ const deleteError = ref('')
 const showAddModal = ref(false)
 useEscapeKey(() => showAddModal.value && !addLoading.value, () => closeModal())
 const showTour = ref(false)
+const onboarding = useOnboarding()
 const personalNumber = ref('')
 const formError = ref('')
 const addLoading = ref(false)
@@ -248,6 +253,7 @@ async function answerLink(accept) {
   try {
     const id = selected.value.config_id
     await answerLinkAsStudent(id, accept)
+    onboarding.touchData()
     const fresh = configurations.value.find((c) => c.config_id === id)
     selected.value = null
     selectedDetail.value = null
@@ -293,6 +299,7 @@ async function addTutor() {
   try {
     const data = await addTutorByCode({ personalNumber: code })
     await fetchConfigurations()
+    onboarding.touchData()
     const newConfig = configurations.value.find((c) => c.config_id === data.config_id)
     if (newConfig) selectConfig(newConfig)
     closeModal()
@@ -312,6 +319,13 @@ onMounted(async () => {
   } catch (e) {
     logError('tutors', 'fetchProfile:error', { error: e.message })
   }
+})
+
+// Онбординг или ответ репетитора поменял связи — обновить открытую карточку.
+watch(onboarding.dataVersion, async () => {
+  await fetchConfigurations()
+  const current = selected.value && configurations.value.find((c) => c.config_id === selected.value.config_id)
+  if (current && current.status !== selected.value.status) await selectConfig(current)
 })
 </script>
 
