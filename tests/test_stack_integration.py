@@ -14,19 +14,24 @@ pytestmark = [pytest.mark.integration,
               pytest.mark.skipif(os.getenv("SHAD_RUN_DB_TESTS") != "1", reason="Set SHAD_RUN_DB_TESTS=1")]
 
 
-def test_preserved_product_actions_on_postgresql(monkeypatch, tmp_path):
+def test_preserved_product_actions_on_postgresql(monkeypatch, tmp_path, configure_test_operator):
     from scripts.db_config import select_database
     from scripts.migrate import migrate
     # Select once, before application/lifespan; never clean the application DB.
+    for name in ('DB_URL', 'DB_URL_ASYNC'):
+        monkeypatch.delenv(name, raising=False)
     url = select_database(test=True)
     migrate()
+    configure_test_operator(url)
     from sqlalchemy import create_engine, text
     from fastapi.testclient import TestClient
     from fastapi.routing import iter_route_contexts
     from core.utils.security import create_access_token
+    from core.scenario_registry import ScenarioRegistry
     from app.main import app
     from app.utils import frontend_log
 
+    monkeypatch.setattr(ScenarioRegistry, '_scenarios', dict(ScenarioRegistry._scenarios))
     monkeypatch.setattr(frontend_log, "LOG_FILE", tmp_path / "frontend.log")
     engine = create_engine(url, hide_parameters=True)
     suffix = secrets.token_hex(5)
@@ -109,6 +114,8 @@ def test_preserved_product_actions_on_postgresql(monkeypatch, tmp_path):
             bid = booking["booking_id"]
             request("GET", "/tutor/me/bookings", tutor)
             request("PATCH", f"/tutor/bookings/{bid}", tutor, {"start_time": "09:00"})
+            request("GET", f"/student/tutors/{tid}/slots", student, params=date_range, status=404)
+            request("POST", f"/student/configurations/{cid}/accept", student)
             slots = request("GET", f"/student/tutors/{tid}/slots", student, params=date_range)
             assert slots["slots"]
             lesson_body = {"start_time": future.isoformat(), "end_time": (future + timedelta(hours=1)).isoformat(),

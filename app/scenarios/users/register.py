@@ -4,7 +4,7 @@ from core.utils.security import hash_password, create_access_token, create_refre
 from app.utils.tokens import format_refresh_hashes, hash_refresh_token
 from app.utils.db_errors import is_unique_violation
 from app.utils.validation import PasswordStr
-from app.scenarios.site.privacy import current_policy
+from app.scenarios.site.privacy import REGISTRATION_UNAVAILABLE, published_policy
 from app.scenarios.users.privacy import record_consent
 import secrets
 import string
@@ -32,6 +32,7 @@ class RegisterUserDTO(BaseModel):
     timezone_offset: int = Field(default=0, ge=TIMEZONE_OFFSET_MIN, le=TIMEZONE_OFFSET_MAX)
     # Согласие на обработку персональных данных (152-ФЗ): без него аккаунт не создаётся.
     pd_consent: bool = False
+    pd_policy_version: int | None = Field(default=None, gt=0)
 
 
 class RegisterUserResponse(BaseModel):
@@ -51,6 +52,11 @@ class RegisterUserScenario(BaseScenario):
             raise ValidationError(f"Invalid role: {dto.role}. Open registration allows only 'student' or 'tutor'")
         if not dto.pd_consent:
             raise ValidationError("Для регистрации нужно согласие на обработку персональных данных")
+        policy = await published_policy(self._db)
+        if not policy.configured:
+            raise ConflictError(REGISTRATION_UNAVAILABLE)
+        if dto.pd_policy_version is not None and dto.pd_policy_version != policy.version:
+            raise ConflictError('Вышла новая редакция политики — обновите страницу и ознакомьтесь с ней')
 
         existing = await self._db.query(
             'SELECT id FROM "users" WHERE username = :username',
@@ -115,8 +121,7 @@ class RegisterUserScenario(BaseScenario):
                 created_profile = profile
                 settings = await self._db.create("tutor_settings", {"tutor_id": profile["id"], "timezone_offset": dto.timezone_offset})
                 settings_id = settings["id"]
-            # Журнал согласия: действующая редакция политики и момент регистрации.
-            await record_consent(self._db, user["id"], (await current_policy(self._db)).version)
+            await record_consent(self._db, user["id"], policy)
         except Exception:
             # Компенсация: не оставляем сироты в users. Профиль мог уже
             # создаться (чистый remove users упрётся в FK), поэтому

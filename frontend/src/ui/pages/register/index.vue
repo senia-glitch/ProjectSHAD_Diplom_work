@@ -5,7 +5,13 @@
         <p class="auth-eyebrow">SHAD Tutoring</p>
         <h1 class="register-title">Регистрация</h1>
         <p class="auth-description">Создайте своё пространство для занятий.</p>
-        <form class="register-form" @submit.prevent="handleSubmit" novalidate>
+        <p v-if="policyLoading" role="status">Загрузка политики обработки персональных данных…</p>
+        <div v-else-if="policyError" class="server-error" role="alert">{{ policyError }}</div>
+        <div v-else-if="!policy.configured" class="server-error" role="status">
+          Регистрация временно недоступна: оператор ещё не опубликовал реквизиты.
+          <router-link to="/privacy">Политика обработки персональных данных</router-link>
+        </div>
+        <form v-else class="register-form" @submit.prevent="handleSubmit" novalidate>
         <div class="form-group" :class="{ 'has-error': errors.username }">
           <label for="username">Логин</label>
           <input
@@ -79,6 +85,7 @@
         </div>
 
         <div class="form-group consent-group" :class="{ 'has-error': errors.pdConsent }">
+          <a href="/privacy" target="_blank" rel="noopener">Политика обработки персональных данных, редакция № {{ policy.version }}</a>
           <label class="consent-check">
             <input
               v-model="form.pdConsent"
@@ -87,11 +94,10 @@
               :aria-describedby="errors.pdConsent ? 'pd-consent-error' : undefined"
             />
             <span>
-              Я ознакомлен(а) с <a href="/privacy" target="_blank" rel="noopener">политикой обработки персональных данных</a>
-              и даю согласие на обработку моих персональных данных. Если мне нет 14 лет, согласие даёт мой родитель
-              или законный представитель.
+              Даю согласие на обработку моих персональных данных на условиях указанной редакции.
             </span>
           </label>
+          <p class="field-hint">За пользователя младше 14 лет согласие даёт родитель или законный представитель.</p>
           <span v-if="errors.pdConsent" id="pd-consent-error" class="field-error">{{ errors.pdConsent }}</span>
         </div>
 
@@ -110,11 +116,11 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { onMounted, ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import { useUser, useLogout } from '../../composables/index.js'
-import { registerUser } from '../../../logic/actions/index.js'
+import { loadPrivacyPolicy, registerUser } from '../../../logic/actions/index.js'
 import { REGISTER_ROLES } from '../../../logic/constants/index.js'
 
 const router = useRouter()
@@ -139,6 +145,19 @@ const errors = reactive({
 })
 const serverError = ref('')
 const loading = ref(false)
+const policy = ref(null)
+const policyLoading = ref(true)
+const policyError = ref('')
+
+onMounted(async () => {
+  try {
+    policy.value = await loadPrivacyPolicy()
+  } catch {
+    policyError.value = 'Не удалось загрузить политику обработки персональных данных. Обновите страницу.'
+  } finally {
+    policyLoading.value = false
+  }
+})
 
 function validate() {
   Object.keys(errors).forEach(k => errors[k] = '')
@@ -202,6 +221,7 @@ async function handleSubmit() {
       password: form.password,
       role: form.role,
       pdConsent: form.pdConsent,
+      policyVersion: policy.value.version,
     })
     router.push('/')
   } catch (err) {

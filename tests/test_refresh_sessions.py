@@ -44,6 +44,8 @@ class AuthStubDB:
         return dict(self.user) if rid == self.user.get("id") else None
 
     async def query(self, sql, params, **kwargs):
+        if sql.startswith("SELECT value FROM platform_settings"):
+            return [{"value": '{"operator":{"name":"QA","email":"qa@example.test"}}'}]
         if sql.startswith("INSERT INTO pd_consents"):
             self.consents = getattr(self, "consents", []) + [(params["u"], params["v"])]
             return [{"id": len(self.consents)}]

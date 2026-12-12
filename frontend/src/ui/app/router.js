@@ -57,9 +57,9 @@ export const routes = [
   { path: '/boards', name: 'boards', component: () => import('../pages/boards/index.vue'), meta: { roles: ['tutor', 'student'] } },
   { path: '/boards/:id([A-Za-z0-9_-]{16,40})', name: 'board', component: () => import('../pages/board/index.vue'), meta: { roles: ['tutor', 'student'] } },
   // Блоги — только для вошедших; управление записями — репетитору и владельцу.
-  { path: '/blog', name: 'blog', component: () => import('../pages/blog/index.vue') },
-  { path: '/blog/authors/:authorId(\\d+)', name: 'blog-author', component: () => import('../pages/blog/index.vue') },
-  { path: '/blog/posts/:id(\\d+)', name: 'blog-post', component: () => import('../pages/blog/post.vue') },
+  { path: '/blog', name: 'blog', component: () => import('../pages/blog/index.vue'), meta: { public: true, optionalAuth: true } },
+  { path: '/blog/authors/:authorId(\\d+)', name: 'blog-author', component: () => import('../pages/blog/index.vue'), meta: { public: true, optionalAuth: true } },
+  { path: '/blog/posts/:id(\\d+)', name: 'blog-post', component: () => import('../pages/blog/post.vue'), meta: { public: true, optionalAuth: true } },
   { path: '/blog/manage', name: 'blog-manage', component: () => import('../pages/blog/manage.vue'), meta: { roles: ['tutor', 'admin'] } },
   { path: '/blog/manage/new', name: 'blog-new', component: () => import('../pages/blog/editor.vue'), meta: { roles: ['tutor', 'admin'] } },
   { path: '/blog/manage/:id(\\d+)', name: 'blog-edit', component: () => import('../pages/blog/editor.vue'), meta: { roles: ['tutor', 'admin'] } },

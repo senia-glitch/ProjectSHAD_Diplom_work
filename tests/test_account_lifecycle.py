@@ -195,6 +195,11 @@ class RegisterSeedDB(LifecycleStubDB):
         self.notifications = []
         self.users = []
         self.student_settings = []
+
+    async def query(self, sql, params, **kwargs):
+        if sql.startswith("SELECT value FROM platform_settings"):
+            return [{"value": '{"operator":{"name":"QA","email":"qa@example.test"}}'}]
+        return await super().query(sql, params, **kwargs)
         self.tutor_settings = []
 
 

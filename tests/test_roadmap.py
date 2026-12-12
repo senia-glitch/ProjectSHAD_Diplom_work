@@ -99,13 +99,14 @@ def test_lesson_cards_skip_requests_and_are_issued_once():
 
 @pytest.mark.integration
 @pytest.mark.skipif(os.getenv("SHAD_RUN_DB_TESTS") != "1", reason="Set SHAD_RUN_DB_TESTS=1")
-def test_roadmap_on_postgresql(monkeypatch, tmp_path):
+def test_roadmap_on_postgresql(monkeypatch, tmp_path, configure_test_operator):
     from scripts.db_config import select_database
     from scripts.migrate import migrate
     for name in ("DB_URL", "DB_URL_ASYNC"):
         monkeypatch.delenv(name, raising=False)
-    select_database(test=True)
+    url = select_database(test=True)
     migrate()
+    configure_test_operator(url)
     from fastapi.testclient import TestClient
     from core.scenario_registry import ScenarioRegistry
     from app.main import app

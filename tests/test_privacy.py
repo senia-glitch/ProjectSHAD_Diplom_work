@@ -181,11 +181,13 @@ def test_personal_data_on_postgresql(monkeypatch, tmp_path):
             assert response.status_code == status, (method, path, response.status_code, response.text)
             return response.json() if response.content else None
 
-        def register(role, name, consent=True, status=200):
+        def register(role, name, consent=True, status=200, policy_version=None):
             body = {'role': role, 'username': f'pd_{suffix}_{name}', 'password': password,
                     'full_name': f'ПД {name}', 'email': f'pd_{suffix}_{name}@example.test'}
             if consent is not None:
                 body['pd_consent'] = consent
+            if policy_version is not None:
+                body['pd_policy_version'] = policy_version
             account = request('POST', '/users/register', body=body, status=status)
             if status == 200:
                 created.append(account)
@@ -210,34 +212,45 @@ def test_personal_data_on_postgresql(monkeypatch, tmp_path):
             assert public['version'] == 1 and public['configured'] is False and '152-ФЗ' in public['text']
             register('student', 'nocons', consent=None, status=422)
             register('student', 'refused', consent=False, status=422)
+            register('student', 'unconfigured', status=409)
             with engine.begin() as db:
                 assert db.execute(text('SELECT count(*) FROM users WHERE username LIKE :u'),
                                   {'u': f'pd_{suffix}_%'}).scalar() == 0
 
-            student, tutor = register('student', 'student'), register('tutor', 'tutor')
+            operator = {'name': 'ИП Тестов Т. Т.', 'inn': '770000000001', 'address': 'г. Москва',
+                        'email': 'pd@example.test'}
+            request('PUT', '/admin/settings/privacy', admin, {'operator': {**operator, 'email': ''}}, status=422)
+            first = request('PUT', '/admin/settings/privacy', admin, {'operator': operator})
+            assert first['version'] == 2 and first['configured'] is True
+            first_text = request('GET', '/site/privacy')['text']
+            assert 'pd@example.test' in first_text
+            student = register('student', 'student', policy_version=2)
+            tutor = register('tutor', 'tutor', policy_version=2)
             st, tt = student['access_token'], tutor['access_token']
             status = request('GET', '/users/me/consent', st)
-            assert status['required'] is False and status['accepted_version'] == 1 and status['accepted_at']
+            assert status['required'] is False and status['accepted_version'] == 2 and status['accepted_at']
             request('GET', '/users/me/consent', admin, status=403)  # администратор — сам оператор
 
             # Реквизиты оператора — только владелец.
-            operator = {'name': 'ИП Тестов Т. Т.', 'inn': '770000000001', 'address': 'г. Москва',
-                        'email': 'pd@example.test'}
             request('GET', '/admin/settings/privacy', tt, status=403)
             request('PUT', '/admin/settings/privacy', st, {'operator': operator}, status=403)
             request('PUT', '/admin/settings/privacy', admin, {'operator': {**operator, 'email': 'bad'}}, status=422)
             same = request('PUT', '/admin/settings/privacy', admin, {'operator': operator})
-            assert same['version'] == 1 and same['configured'] is True
-            assert request('GET', '/users/me/consent', st)['required'] is False  # реквизиты без новой редакции
+            assert same['version'] == first['version']
+            assert request('GET', '/users/me/consent', st)['required'] is False
             assert 'ИП Тестов Т. Т.' in request('GET', '/site/privacy')['text']
             request('GET', '/notifications/unread-count', st)  # согласие есть — сервер пропускает
             request('GET', '/notifications/unread-count', tt)
 
             # Новая редакция: согласие нужно подтвердить заново, устаревшая версия отклоняется.
-            edition = request('PUT', '/admin/settings/privacy', admin, {'operator': operator, 'new_edition': True})
-            assert edition['version'] == 2
+            edition = request('PUT', '/admin/settings/privacy', admin,
+                              {'operator': {**operator, 'email': 'new-pd@example.test'}})
+            assert edition['version'] == 3
+            second_text = request('GET', '/site/privacy')['text']
+            assert 'new-pd@example.test' in second_text
+            register('student', 'stale', status=409, policy_version=2)
             status = request('GET', '/users/me/consent', st)
-            assert status['required'] is True and status['current_version'] == 2 and status['accepted_version'] == 1
+            assert status['required'] is True and status['current_version'] == 3 and status['accepted_version'] == 2
             # Сервер сам не пускает без согласия с новой редакцией, даже мимо интерфейса.
             for token, path in ((st, '/notifications/unread-count'), (st, '/student/me/lessons'),
                                 (tt, '/notifications/unread-count'), (tt, '/chat/dialogs')):
@@ -251,10 +264,10 @@ def test_personal_data_on_postgresql(monkeypatch, tmp_path):
                 with pytest.raises(WebSocketDisconnect) as closed:
                     ws.receive_text()
                 assert closed.value.code == 4403 and closed.value.reason == 'consent required'
-            request('POST', '/users/me/consent', st, {'version': 1}, status=409)
-            accepted = request('POST', '/users/me/consent', st, {'version': 2})
-            assert accepted['required'] is False and accepted['accepted_version'] == 2
-            request('POST', '/users/me/consent', st, {'version': 2})  # повтор не плодит записи
+            request('POST', '/users/me/consent', st, {'version': 2}, status=409)
+            accepted = request('POST', '/users/me/consent', st, {'version': 3})
+            assert accepted['required'] is False and accepted['accepted_version'] == 3
+            request('POST', '/users/me/consent', st, {'version': 3})  # повтор не плодит записи
             request('GET', '/notifications/unread-count', st)  # после согласия — сразу доступно
             request('GET', '/notifications/unread-count', tt, status=403)
             assert request('GET', '/users/me/consent', tt)['required'] is True  # репетитор ещё не подтвердил
@@ -262,13 +275,21 @@ def test_personal_data_on_postgresql(monkeypatch, tmp_path):
             assert len([a for a in audit if a['admin'] == f'pdadm_{suffix}']) == 2
 
             # Выгрузка: только свои данные, без секретов.
+            request('POST', '/users/me/consent', tt, {'version': 3})
+            connection = request('POST', '/tutor/configurations', tt, {'student_user_id': student['user_id']})
+            request('PATCH', f"/tutor/configurations/{connection['config_id']}", tt,
+                    {'student_notes': 'Внутренняя тестовая заметка', 'hourly_rate': 1250})
             exported = request('GET', '/users/me/export', st)
             assert exported['account']['username'] == f'pd_{suffix}_student'
             assert 'password_hash' not in exported['account'] and 'refresh_token' not in exported['account']
-            assert [c['policy_version'] for c in exported['sections']['pd_consents']] == [1, 2]
-            assert exported['sections']['settings'] and exported['policy_version'] == 2
+            assert [c['policy_version'] for c in exported['sections']['pd_consents']] == [2, 3]
+            assert [c['policy_text'] for c in exported['sections']['pd_consents']] == [first_text, second_text]
+            assert exported['sections']['settings'] and exported['policy_version'] == 3
+            student_link = exported['sections']['tutor_links'][0]
+            assert student_link['hourly_rate'] == 1250 and 'student_notes' not in student_link
             tutor_export = request('GET', '/users/me/export', tt)
             assert tutor_export['account']['role'] == 'tutor' and 'lessons' in tutor_export['sections']
+            assert tutor_export['sections']['student_links'][0]['student_notes'] == 'Внутренняя тестовая заметка'
             request('GET', '/users/me/export', status=401)
 
             # Отзыв согласия — удаление аккаунта: журнал согласий удаляется вместе с ним.

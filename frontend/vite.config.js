@@ -8,7 +8,8 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: process.env.API_PROXY_TARGET || 'http://localhost:8000',
-        changeOrigin: true,
+        // WebSocket проверяет совпадение Origin с Host браузера.
+        changeOrigin: false,
         ws: true,
       },
     },

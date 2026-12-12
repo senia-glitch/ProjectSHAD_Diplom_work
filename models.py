@@ -535,7 +535,13 @@ class PdConsent(SQLModel, table=True):
     user_id: int = Field(sa_column=sa.Column(
         sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True))
     policy_version: int = Field(sa_column=sa.Column(sa.Integer, nullable=False))
+    policy_text: Optional[str] = Field(default=None, sa_column=sa.Column(sa.Text, nullable=True))
     accepted_at: datetime = Field(sa_column=_tz())
+
+    __table_args__ = (
+        sa.Index("uq_pd_consents_snapshot", "user_id", "policy_version", unique=True,
+                 postgresql_where=sa.text("policy_text IS NOT NULL")),
+    )
 
 
 class OnboardingProgress(SQLModel, table=True):

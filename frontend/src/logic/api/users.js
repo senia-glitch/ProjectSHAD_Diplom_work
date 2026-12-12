@@ -1,10 +1,11 @@
 // Пользователь: регистрация и собственный профиль.
 import { apiFetch } from './client.js'
 
-export function postRegister({ role, username, password, fullName, email, timezoneOffset, pdConsent }) {
+export function postRegister({ role, username, password, fullName, email, timezoneOffset, pdConsent, policyVersion }) {
   return apiFetch('/api/v1/users/register', {
     method: 'POST',
-    body: { role, username, password, full_name: fullName, email, timezone_offset: timezoneOffset ?? 0, pd_consent: pdConsent === true },
+    body: { role, username, password, full_name: fullName, email, timezone_offset: timezoneOffset ?? 0,
+      pd_consent: pdConsent === true, pd_policy_version: policyVersion },
     auth: false,
     retry: false,
   })

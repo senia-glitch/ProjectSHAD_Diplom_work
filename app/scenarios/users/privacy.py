@@ -12,7 +12,7 @@ from core import BaseScenario, ConflictError, NotFoundError, register_scenario
 from pydantic import BaseModel, Field
 
 from app.scenarios.boards.boards import user_key
-from app.scenarios.site.privacy import current_policy
+from app.scenarios.site.privacy import PrivacyPolicy, current_policy, published_policy
 
 CONSENT_ROLES = ('student', 'tutor')  # администратор — сам оператор, согласие не даёт
 SECRET_COLUMNS = {'password_hash', 'refresh_token', 'key_hash', 'code_lookup', 'creator_key', 'author_key'}
@@ -41,10 +41,11 @@ class PersonalDataExport(BaseModel):
     sections: dict[str, list[dict[str, Any]]]
 
 
-async def record_consent(db, user_id: int, version: int) -> None:
+async def record_consent(db, user_id: int, policy: PrivacyPolicy) -> None:
     await db.query(
-        'INSERT INTO pd_consents (user_id, policy_version, accepted_at) VALUES (:u, :v, :now) RETURNING id',
-        {'u': user_id, 'v': version, 'now': datetime.now(timezone.utc)}, channel='write')
+        'INSERT INTO pd_consents (user_id, policy_version, policy_text, accepted_at) VALUES (:u, :v, :text, :now) '
+        'ON CONFLICT (user_id, policy_version) WHERE policy_text IS NOT NULL DO NOTHING RETURNING id',
+        {'u': user_id, 'v': policy.version, 'text': policy.text, 'now': datetime.now(timezone.utc)}, channel='write')
 
 
 async def consent_status(db, user_id: int, role: str) -> ConsentStatus:
@@ -70,12 +71,12 @@ class ConsentStatusScenario(BaseScenario):
 class ConsentAcceptScenario(BaseScenario):
     """Согласие с действующей редакцией; версия из запроса защищает от согласия с непрочитанным текстом."""
     async def execute(self, dto):
-        policy = await current_policy(self._db)
+        policy = await published_policy(self._db)
         if dto.version != policy.version:
             raise ConflictError('Вышла новая редакция политики — обновите страницу и ознакомьтесь с ней')
         status = await consent_status(self._db, dto.me_id, dto.role)
-        if status.accepted_version != policy.version:
-            await record_consent(self._db, dto.me_id, policy.version)
+        if status.accepted_version is None or status.accepted_version < policy.version:
+            await record_consent(self._db, dto.me_id, policy)
         return await consent_status(self._db, dto.me_id, dto.role)
 
 
@@ -106,7 +107,12 @@ class ExportMyDataScenario(BaseScenario):
         if student:
             pid = {'p': student[0]['id']}
             await put('settings', 'SELECT * FROM student_settings WHERE student_id = :p', pid)
-            await put('tutor_links', 'SELECT c.*, u.full_name AS tutor_name FROM configurations c '
+            await put('tutor_links', 'SELECT c.id, c.student_id, c.tutor_id, c.hourly_rate, c.discount, '
+                      'c.slot_step_minutes, c.allow_self_booking, c.booking_lead_time_hours, '
+                      'c.cancellation_lead_time_hours, c.notifications_enabled, c.notification_lead_time_hours, '
+                      'c.default_links, c.allow_unpaid_lesson, c.link_visibility_enabled, c.link_lead_time_minutes, '
+                      'c.auto_confirm_bookings, c.status, c.requested_by, c.requested_at, '
+                      'u.full_name AS tutor_name FROM configurations c '
                       'JOIN tutors t ON t.id = c.tutor_id JOIN users u ON u.id = t.user_id '
                       'WHERE c.student_id = :p ORDER BY c.id', pid)
             await put('lessons', 'SELECT l.*, p.participant_settings FROM lessons l '
@@ -137,7 +143,7 @@ class ExportMyDataScenario(BaseScenario):
         await put('blog_likes', 'SELECT * FROM blog_post_likes WHERE user_id = :u ORDER BY created_at')
         await put('notifications', 'SELECT id, type, payload, created_at, read_at FROM notifications '
                   'WHERE user_id = :u ORDER BY id')
-        await put('pd_consents', 'SELECT policy_version, accepted_at FROM pd_consents WHERE user_id = :u '
+        await put('pd_consents', 'SELECT policy_version, policy_text, accepted_at FROM pd_consents WHERE user_id = :u '
                   'ORDER BY accepted_at')
         await put('onboarding_progress', 'SELECT scenario_key, state, updated_at FROM onboarding_progress '
                   'WHERE user_id = :u ORDER BY scenario_key')

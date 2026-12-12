@@ -16,14 +16,15 @@ CHOICE_TASK = {"kind": "choice", "variant": "single", "prompt": "2 + 2 = ?", "po
 OPEN_TASK = {"kind": "open", "variant": "short", "prompt": "Ваше имя", "points": 1, "data": {}}
 
 
-def test_testing_boards_and_blog_on_postgresql(monkeypatch, tmp_path):
+def test_testing_boards_and_blog_on_postgresql(monkeypatch, tmp_path, configure_test_operator):
     from scripts.db_config import select_database
     from scripts.migrate import migrate
     # select_database подменяет DB_URL на тестовую; после теста окружение возвращается как было.
     for name in ("DB_URL", "DB_URL_ASYNC"):
         monkeypatch.delenv(name, raising=False)
-    select_database(test=True)
+    url = select_database(test=True)
     migrate()
+    configure_test_operator(url)
     from fastapi.testclient import TestClient
     from core.scenario_registry import ScenarioRegistry
     from app.main import app
@@ -90,11 +91,13 @@ def test_testing_boards_and_blog_on_postgresql(monkeypatch, tmp_path):
                 "title": "Как готовиться к ЕГЭ", "body": "# План\nТекст", "tags": ["ЕГЭ", "Математика"]}, status=201)
             assert draft["status"] == "draft" and draft["tags"] == ["егэ", "математика"]
             request("GET", f"/blog/posts/{draft['id']}", status=404)  # гость не видит черновик
+            request("GET", f"/blog/posts/{draft['id']}/comments", status=404)
             request("GET", f"/blog/posts/{draft['id']}", tutor)
             post = request("PUT", f"/blog/my/posts/{draft['id']}", tutor, {
                 "title": "Как готовиться к ЕГЭ", "body": "# План\nТекст", "tags": ["егэ"], "status": "published"})
             assert post["published_at"]
             feed = request("GET", "/blog/posts", params={"author_id": tutor["user_id"], "tag": "егэ"})
+            assert request("GET", f"/blog/posts/{post['id']}")["id"] == post["id"]
             assert [p["id"] for p in feed["items"]] == [post["id"]]
             assert request("GET", f"/blog/authors/{tutor['user_id']}")["post_count"] == 1
             request("POST", f"/blog/posts/{post['id']}/comments", body={"text": "гость"}, status=401)

@@ -42,12 +42,12 @@
         (152-ФЗ), которую видят гости и пользователи. Действует редакция № {{ privacy?.version ?? '…' }}
         <template v-if="privacy">от {{ formatDate(privacy.edition_date) }}</template>.</p>
       <div v-if="privacy && !privacy.configured" class="notice" role="status">
-        Укажите наименование оператора и почту для обращений: без них в политике стоит «[не указано]».
+        Укажите наименование оператора и почту для обращений, чтобы открыть регистрацию.
       </div>
       <div v-if="privacyLoading" class="muted">Загрузка…</div>
       <form v-else-if="privacy" class="stack-sm" @submit.prevent="savePrivacy" @input="privacyError = ''">
         <label class="field field--wide">Оператор (ФИО индивидуального предпринимателя или организация)
-          <input v-model.trim="operator.name" type="text" maxlength="300" placeholder="ИП Иванов Иван Иванович" />
+          <input v-model.trim="operator.name" type="text" required maxlength="300" placeholder="ИП Иванов Иван Иванович" />
         </label>
         <label class="field field--wide">ИНН / ОГРН (ОГРНИП)
           <input v-model.trim="operator.inn" type="text" maxlength="100" />
@@ -56,15 +56,16 @@
           <input v-model.trim="operator.address" type="text" maxlength="500" />
         </label>
         <label class="field field--wide">Почта для обращений по персональным данным
-          <input v-model.trim="operator.email" type="email" maxlength="255" placeholder="pd@example.ru" />
+          <input v-model.trim="operator.email" type="email" required maxlength="255" placeholder="pd@example.ru" />
         </label>
-        <label class="check">
+        <p v-if="operatorChanged" class="muted">Изменение реквизитов публикует редакцию № {{ privacy.version + 1 }}.</p>
+        <label v-else class="check">
           <input v-model="newEdition" type="checkbox" />
           Выпустить новую редакцию (№ {{ privacy.version + 1 }}): все ученики и репетиторы подтвердят согласие заново
         </label>
         <div class="row actions">
           <button type="submit" class="btn primary" :disabled="privacyBusy || !privacyChanged">
-            {{ privacyBusy ? 'Сохранение…' : newEdition ? 'Сохранить и выпустить редакцию' : 'Сохранить' }}
+            {{ privacyBusy ? 'Сохранение…' : 'Сохранить и выпустить редакцию' }}
           </button>
         </div>
       </form>
@@ -132,11 +133,11 @@ const privacyLoading = ref(true)
 const privacyBusy = ref(false)
 const privacyError = ref('')
 
-const privacyChanged = computed(() => {
+const operatorChanged = computed(() => {
   const p = privacy.value
-  if (!p) return false
-  return newEdition.value || Object.keys(operator).some((k) => operator[k] !== (p.operator[k] || ''))
+  return Boolean(p && Object.keys(operator).some((k) => operator[k] !== (p.operator[k] || '')))
 })
+const privacyChanged = computed(() => operatorChanged.value || newEdition.value)
 
 function applyPrivacy(data) {
   privacy.value = data
@@ -154,16 +155,13 @@ async function savePrivacy() {
     privacyError.value = 'Некорректная почта для обращений'
     return
   }
-  if (newEdition.value) {
-    const ok = await askConfirm('Выпустить новую редакцию?', 'Все ученики и репетиторы при следующем входе увидят окно с просьбой подтвердить согласие с новой редакцией политики.', { okText: 'Выпустить' })
-    if (!ok) return
-  }
+  const ok = await askConfirm('Выпустить новую редакцию?', 'Ученикам и репетиторам потребуется подтвердить согласие с новой редакцией политики.', { okText: 'Выпустить' })
+  if (!ok) return
   privacyBusy.value = true
   privacyError.value = ''
   try {
-    const edition = newEdition.value
-    applyPrivacy(await savePrivacySettings({ ...operator }, edition))
-    toast(edition ? `Выпущена редакция № ${privacy.value.version}` : 'Реквизиты оператора сохранены')
+    applyPrivacy(await savePrivacySettings({ ...operator }, newEdition.value))
+    toast(`Выпущена редакция № ${privacy.value.version}`)
   } catch (e) {
     privacyError.value = e.message || 'Не удалось сохранить реквизиты'
   } finally {

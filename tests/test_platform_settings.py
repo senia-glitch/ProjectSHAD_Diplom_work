@@ -116,7 +116,7 @@ def test_autosave_loop_rereads_interval_and_keeps_last_on_error():
 
 @pytest.mark.integration
 @pytest.mark.skipif(__import__('os').getenv('SHAD_RUN_DB_TESTS') != '1', reason='Set SHAD_RUN_DB_TESTS=1')
-def test_board_settings_on_postgresql(monkeypatch, tmp_path):
+def test_board_settings_on_postgresql(monkeypatch, tmp_path, configure_test_operator):
     import asyncio as aio
     import secrets
 
@@ -128,6 +128,7 @@ def test_board_settings_on_postgresql(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
     url = select_database(test=True)
     migrate()
+    configure_test_operator(url)
     from core.scenario_registry import ScenarioRegistry
     from core.utils.security import hash_password
     from fastapi.testclient import TestClient

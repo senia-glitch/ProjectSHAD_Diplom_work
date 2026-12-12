@@ -105,11 +105,11 @@ export async function loginUser({ username, password }) {
   return data
 }
 
-export async function registerUser({ role, username, password, fullName, email, pdConsent }) {
+export async function registerUser({ role, username, password, fullName, email, pdConsent, policyVersion }) {
   // Регистрация сразу создаёт сессию: бэк возвращает токены, повторный логин не нужен.
   // Личный пояс по умолчанию — пояс браузера; потом меняется в настройках.
   const timezoneOffset = Math.max(-12, Math.min(14, Math.round(-new Date().getTimezoneOffset() / 60)))
-  const data = await postRegister({ role, username, password, fullName, email, timezoneOffset, pdConsent })
+  const data = await postRegister({ role, username, password, fullName, email, timezoneOffset, pdConsent, policyVersion })
   persistSession({
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
