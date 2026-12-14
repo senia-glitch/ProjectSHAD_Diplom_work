@@ -317,6 +317,10 @@ class Board(SQLModel, table=True):
     # Доска урока: своя у каждого урока, без кода; входят репетитор урока и записанные ученики.
     lesson_id: Optional[int] = Field(default=None, sa_column=sa.Column(
         sa.Integer, sa.ForeignKey("lessons.id", ondelete="CASCADE"), nullable=True, unique=True))
+    # «Редактирую только я»: все, кроме создателя, только смотрят; личные запреты при этом сохраняются.
+    edit_lock: bool = Field(default=False, sa_column=sa.Column(sa.Boolean, nullable=False, server_default=sa.false()))
+    # Новые участники входят в режиме просмотра (создатель разрешает рисовать по одному).
+    new_readonly: bool = Field(default=False, sa_column=sa.Column(sa.Boolean, nullable=False, server_default=sa.false()))
 
 
 class BoardStroke(SQLModel, table=True):
@@ -380,6 +384,10 @@ class BoardMember(SQLModel, table=True):
     readonly: bool = Field(default=False, sa_column=sa.Column(sa.Boolean, nullable=False, server_default=sa.false()))
     joined_at: Optional[datetime] = Field(default=None, sa_column=sa.Column(
         sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")))
+    # Пользователь платформы (имя в списке участников у создателя) и последний вход на доску.
+    user_id: Optional[int] = Field(default=None, sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True))
+    last_seen_at: Optional[datetime] = Field(default=None, sa_column=_tz(nullable=True))
 
 
 # ============================================

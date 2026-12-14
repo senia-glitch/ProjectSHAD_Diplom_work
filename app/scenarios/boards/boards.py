@@ -311,8 +311,10 @@ class BoardAdmit(BaseModel):
     lesson_only: bool = False
     via: Literal['code', 'member', 'creator', 'lesson', ''] = ''
     banned: bool = False
-    # Создатель доски оставил участнику только просмотр: видит доску, но ничего не меняет.
+    # Только просмотр: видит доску, но ничего не меняет (личный запрет или «Редактирую только я»).
     readonly: bool = False
+    # Личный запрет участника (без режима доски): с ним участник входит в комнату.
+    member_readonly: bool = False
     code_tried: bool = False
     title: str = ''
     creator_key: str | None = None
@@ -353,11 +355,41 @@ class ReadonlyDTO(BaseModel):
     readonly: bool
 
 
+class MemberSeenDTO(BaseModel):
+    board_id: str = Field(pattern=BOARD_ID_PATTERN)
+    author: str = Field(pattern=KEY_PATTERN)
+    user_id: int = Field(gt=0)
+
+
+class BoardMemberInfo(BaseModel):
+    author: str
+    name: str = ''
+    readonly: bool = False
+    last_seen_at: datetime | None = None
+
+
+class BoardMemberList(BaseModel):
+    items: list[BoardMemberInfo]
+
+
+class BoardModeDTO(BaseModel):
+    board_id: str = Field(pattern=BOARD_ID_PATTERN)
+    edit_lock: bool | None = None
+    new_readonly: bool | None = None
+
+
+class BoardMode(BaseModel):
+    edit_lock: bool = False
+    new_readonly: bool = False
+
+
 class BoardSnapshot(BaseModel):
     id: str
     title: str
     creator_key: str | None
     lesson_id: int | None = None
+    edit_lock: bool = False
+    new_readonly: bool = False
     saved_at: datetime | None
     strokes: list[StoredStroke]
     chat: list[StoredChat]
@@ -528,7 +560,8 @@ async def _lesson_access(db, board_id: str, user_id: int) -> bool:
 class AdmitToBoard(BaseScenario):
     async def execute(self, dto):
         rows = await self._db.query(
-            'SELECT b.title, b.code_lookup, b.creator_key, b.lesson_id, m.banned, m.readonly FROM boards b '
+            'SELECT b.title, b.code_lookup, b.creator_key, b.lesson_id, b.edit_lock, b.new_readonly, '
+            'm.banned, m.readonly FROM boards b '
             'LEFT JOIN board_members m ON m.board_id = b.id AND m.author_key = :author WHERE b.id = :id',
             {'id': dto.board_id, 'author': dto.author})
         # Доска без кода и без урока — из версии до кодов: войти на неё нельзя, для клиента её нет.
@@ -540,7 +573,10 @@ class AdmitToBoard(BaseScenario):
             return BoardAdmit(banned=True, **info)
         if row['creator_key'] == dto.author:
             return BoardAdmit(granted=True, via='creator', **info)
-        info['readonly'] = bool(row.get('readonly'))
+        # Записи участника ещё нет (первый вход) — действует правило доски для новых участников.
+        own = bool(row.get('new_readonly') if row.get('readonly') is None else row['readonly'])
+        info.update(member_readonly=own, readonly=own or bool(row.get('edit_lock')))
+        new_member = {'id': dto.board_id, 'author': dto.author, 'readonly': bool(row.get('new_readonly'))}
         if row['lesson_id'] is not None:
             # Доска урока: право входа проверяется по уроку каждый раз (запись могли отменить).
             if dto.user_id and await _lesson_member(self._db, row['lesson_id'], dto.user_id):
@@ -550,16 +586,14 @@ class AdmitToBoard(BaseScenario):
             return BoardAdmit(granted=True, via='member', **info)
         if dto.user_id and await _lesson_access(self._db, dto.board_id, dto.user_id):
             await self._db.query(
-                'INSERT INTO board_members (board_id, author_key) VALUES (:id, :author) '
-                'ON CONFLICT (board_id, author_key) DO NOTHING', {'id': dto.board_id, 'author': dto.author},
-                channel='write')
+                'INSERT INTO board_members (board_id, author_key, readonly) VALUES (:id, :author, :readonly) '
+                'ON CONFLICT (board_id, author_key) DO NOTHING', new_member, channel='write')
             return BoardAdmit(granted=True, via='lesson', **info)
         tried = bool(normalize_code(dto.code))
         if tried and hmac.compare_digest(code_lookup(dto.code), row['code_lookup']):
             await self._db.query(
-                'INSERT INTO board_members (board_id, author_key) VALUES (:id, :author) '
-                'ON CONFLICT (board_id, author_key) DO NOTHING', {'id': dto.board_id, 'author': dto.author},
-                channel='write')
+                'INSERT INTO board_members (board_id, author_key, readonly) VALUES (:id, :author, :readonly) '
+                'ON CONFLICT (board_id, author_key) DO NOTHING', new_member, channel='write')
             return BoardAdmit(granted=True, via='code', code_tried=True, **info)
         return BoardAdmit(code_tried=tried, **info)
 
@@ -599,12 +633,53 @@ class SetMemberReadonly(BaseScenario):
         return CountResponse(count=len(rows))
 
 
+@register_scenario('boards.member_seen', dto=MemberSeenDTO, response=CountResponse)
+class MemberSeen(BaseScenario):
+    """Вход участника в комнату: кто он (имя в списке у создателя) и когда был. Участник урока
+    попадает в список при первом входе — с правилом доски для новых участников."""
+    async def execute(self, dto):
+        rows = await self._db.query(
+            'INSERT INTO board_members (board_id, author_key, user_id, last_seen_at, readonly) '
+            'SELECT b.id, CAST(:author AS varchar), CAST(:uid AS integer), now(), b.new_readonly '
+            'FROM boards b WHERE b.id = CAST(:id AS varchar) '
+            'ON CONFLICT (board_id, author_key) DO UPDATE SET user_id = EXCLUDED.user_id, last_seen_at = now() '
+            'RETURNING 1', {'id': dto.board_id, 'author': dto.author, 'uid': dto.user_id}, channel='write')
+        return CountResponse(count=len(rows))
+
+
+@register_scenario('boards.members', dto=BoardIdDTO, response=BoardMemberList)
+class ListBoardMembers(BaseScenario):
+    """Участники доски для её создателя: и те, кто сейчас не в сети (исключённые не показываются)."""
+    async def execute(self, dto):
+        rows = await self._db.query(
+            "SELECT m.author_key AS author, COALESCE(u.full_name, '') AS name, m.readonly, m.last_seen_at "
+            'FROM board_members m JOIN boards b ON b.id = m.board_id LEFT JOIN users u ON u.id = m.user_id '
+            'WHERE m.board_id = :id AND NOT m.banned AND m.author_key IS DISTINCT FROM b.creator_key '
+            'ORDER BY m.last_seen_at DESC NULLS LAST, m.joined_at DESC', {'id': dto.board_id})
+        return BoardMemberList(items=[BoardMemberInfo(**r) for r in rows])
+
+
+@register_scenario('boards.set_mode', dto=BoardModeDTO, response=BoardMode)
+class SetBoardMode(BaseScenario):
+    """Режимы доски: «Редактирую только я» и «Новые участники — только просмотр»."""
+    async def execute(self, dto):
+        rows = await self._db.query(
+            'UPDATE boards SET edit_lock = COALESCE(CAST(:lock AS boolean), edit_lock), '
+            'new_readonly = COALESCE(CAST(:newro AS boolean), new_readonly) WHERE id = :id '
+            'RETURNING edit_lock, new_readonly',
+            {'id': dto.board_id, 'lock': dto.edit_lock, 'newro': dto.new_readonly}, channel='write')
+        if not rows:
+            raise NotFoundError('Доска не найдена')
+        return BoardMode(**rows[0])
+
+
 @register_scenario('boards.load', dto=BoardIdDTO, response=BoardSnapshot)
 class LoadBoard(BaseScenario):
     async def execute(self, dto):
         boards = await self._db.query(
             'UPDATE boards SET last_active_at = now() WHERE id = :id '
-            'RETURNING id, title, creator_key, saved_at, lesson_id', {'id': dto.board_id}, channel='write')
+            'RETURNING id, title, creator_key, saved_at, lesson_id, edit_lock, new_readonly', {'id': dto.board_id},
+            channel='write')
         if not boards:
             raise NotFoundError('Доска не найдена')
         strokes = await self._db.query(

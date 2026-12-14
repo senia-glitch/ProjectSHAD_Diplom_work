@@ -29,6 +29,8 @@
           </div>
           <button id="chat-btn" class="ibtn bordered chat-btn" type="button" aria-controls="chat" aria-expanded="false"
                   aria-label="Чат" data-tip="Чат" data-tip-pos="left"><span id="chat-badge" class="badge" hidden></span></button>
+          <button id="members-btn" class="ibtn bordered" type="button" aria-label="Участники и права"
+                  data-tip="Участники и права" data-tip-pos="left" hidden></button>
           <button id="invite-btn" class="btn primary" type="button" aria-label="Пригласить"><span class="btn-label">Пригласить</span></button>
         </div>
       </header>
@@ -123,6 +125,31 @@
           </div>
           <div class="row">
             <button class="btn ghost" value="cancel" autofocus>Закрыть</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="members-dialog" class="dialog members-dialog" aria-labelledby="members-dialog-title">
+        <form method="dialog">
+          <h2 id="members-dialog-title">Участники и права</h2>
+          <div class="dialog-section">
+            <label class="check-row">
+              <input id="mode-lock" type="checkbox">
+              <span><b>Редактирую только я</b>
+                <span class="hint">остальные смотрят и масштабируют; личные права вернутся, когда выключите</span></span>
+            </label>
+            <label class="check-row">
+              <input id="mode-new-readonly" type="checkbox">
+              <span><b>Новые участники — только просмотр</b>
+                <span class="hint">рисовать разрешаете каждому сами</span></span>
+            </label>
+          </div>
+          <div class="dialog-section">
+            <p id="members-empty" class="muted" hidden>На доску ещё никто не входил.</p>
+            <ul id="members-list" class="members-list"></ul>
+          </div>
+          <div class="row">
+            <button class="btn ghost" value="close" autofocus>Закрыть</button>
           </div>
         </form>
       </dialog>

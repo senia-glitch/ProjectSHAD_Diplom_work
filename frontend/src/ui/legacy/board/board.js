@@ -69,6 +69,7 @@ const ICONS = {
   opacity: _svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" opacity=".45"/>'),
   front: _svg('<rect x="9" y="9" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M15 5V4.5A1.5 1.5 0 0 0 13.5 3h-9A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H5"/>'),
   back: _svg('<rect x="3" y="3" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M18 9h1.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 9 19.5V18"/>'),
+  shield: _svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'),
   copy: _svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>'),
 };
 
@@ -130,6 +131,7 @@ function rememberBoard(board) {
 
 function themeButton() {
   const btn = ibtn({ icon: "sun", tip: "Тема", tipPos: "left" });
+  btn.classList.add("theme-btn");
   const sync = () => {
     const light = document.documentElement.dataset.theme === "light";
     btn.replaceChildren(icon(light ? "moon" : "sun"));
@@ -327,7 +329,10 @@ export function startBoard(opts) {
   chatIds: new Set(),
   unread: 0,
   importing: false,
-  readonly: false,          // создатель доски оставил только просмотр
+  readonly: false,          // создатель доски оставил только просмотр (лично или режимом доски)
+  lock: false,              // «Редактирую только я»: правит только создатель доски
+  newReadonly: false,       // новые участники входят в режиме просмотра
+  members: null,            // список участников у создателя (окно «Участники и права»)
   toolBeforeView: null,     // инструмент до режима просмотра: вернётся, когда запрет снимут
   ready: false,
   dirty: true,
@@ -435,11 +440,14 @@ export function startBoard(opts) {
   return true;
   }
 
-  /* Включение и снятие режима просмотра (решение создателя доски приходит с сервера). */
-  function applyReadonly(on) {
+  // Только просмотр для участника: личный запрет или «Редактирую только я»; создатель правит всегда.
+  function viewOnlyPeer(p) { return Boolean(p && !p.creator && (p.readonly || state.lock)); }
+
+  /* Включение и снятие режима просмотра (решение создателя доски приходит с сервера).
+     quiet — о смене уже сказано своим уведомлением (режим доски). */
+  function applyReadonly(on, quiet = false) {
   const was = state.readonly;
   state.readonly = Boolean(on);
-  if (state.me) state.me.readonly = state.readonly;
   if (state.readonly) {
     closeTextEditor(false);
     cancelMine();
@@ -454,7 +462,7 @@ export function startBoard(opts) {
   syncToolbar();
   state.committedDirty = true;
   invalidate();
-  if (was !== state.readonly) toast(state.readonly ? VIEW_ONLY + ": доску можно смотреть и масштабировать"
+  if (was !== state.readonly && !quiet) toast(state.readonly ? VIEW_ONLY + ": доску можно смотреть и масштабировать"
     : "Создатель доски снова разрешил вам рисовать", state.readonly ? "" : "ok");
   }
 
@@ -492,11 +500,12 @@ export function startBoard(opts) {
   const shown = list.slice(0, 6);
   box.replaceChildren(...shown.map((p) => {
     const kickable = !p.self && !p.creator && isCreator();
+    const ro = viewOnlyPeer(p);
     const label = (p.self ? `${p.name} (вы) — изменить имя` : kickable ? `${p.name} — права и исключение` : p.name) +
-      (p.creator ? " · создатель доски" : "") + (p.readonly ? " · только просмотр" : "");
+      (p.creator ? " · создатель доски" : "") + (ro ? " · только просмотр" : "");
     const clickable = p.self || kickable;
     const node = el(clickable ? "button" : "span", { class: "avatar" + (p.self ? " self" : "") + (p.creator ? " creator" : "") +
-      (kickable ? " kickable" : "") + (p.readonly ? " view-only" : ""), "data-tip": label, "aria-label": label,
+      (kickable ? " kickable" : "") + (ro ? " view-only" : ""), "data-tip": label, "aria-label": label,
       type: clickable ? "button" : null,
       onclick: p.self ? askName : kickable ? () => askPeer(p.id) : null, text: initials(p.name) });
     node.style.setProperty("--peer", p.color);
@@ -507,23 +516,63 @@ export function startBoard(opts) {
 
   function isCreator() { return Boolean(state.me && state.me.creator); }
 
-  /* Окно участника у создателя доски: только просмотр (вкл./выкл.) или исключение. */
+  /* Окно участника у создателя доски: только просмотр (вкл./выкл.) или исключение.
+     Участник — тот, кто в сети (аватар), или любой из списка «Участники и права». */
   function askPeer(id) {
   const p = state.peers.get(id);
-  if (!p) return;
+  if (p) askMember({ tag: p.tag, name: p.name, readonly: p.readonly });
+  }
+  function askMember(m) {
   const dlg = $("kick-dialog");
-  $("kick-name").textContent = p.name;
-  $("readonly-hint").textContent = p.readonly
-    ? "Сейчас только смотрит: видит доску, двигает и масштабирует вид, но ничего не рисует и не меняет."
-    : "Сейчас может рисовать, вставлять картинки и менять любые объекты.";
-  $("readonly-toggle").textContent = p.readonly ? "Разрешить редактирование" : "Только просмотр";
+  $("kick-name").textContent = m.name;
+  $("readonly-hint").textContent = (m.readonly
+    ? "Только смотрит: видит доску, двигает и масштабирует вид, но ничего не рисует и не меняет."
+    : "Может рисовать, вставлять картинки и менять любые объекты.") +
+    (state.lock ? " Сейчас включено «Редактирую только я» — пока оно включено, смотрят все." : "");
+  $("readonly-toggle").textContent = m.readonly ? "Разрешить редактирование" : "Только просмотр";
   dlg.returnValue = "";
   dlg.showModal();
   dlg.addEventListener("close", () => {
-    if (dlg.returnValue === "kick") send({ t: "kick", id });
-    else if (dlg.returnValue === "readonly" && state.peers.has(id)) send({ t: "readonly", id, on: !state.peers.get(id).readonly });
+    if (dlg.returnValue === "kick") send({ t: "kick", tag: m.tag });
+    else if (dlg.returnValue === "readonly") send({ t: "readonly", tag: m.tag, on: !m.readonly });
   }, { once: true });
   }
+
+  /* «Участники и права»: режимы доски и все, кто на неё входил, — и те, кого сейчас нет. */
+  function openMembers() {
+  if (!isCreator()) return;
+  state.members = null;
+  renderMembers();
+  send({ t: "members" });
+  $("members-dialog").showModal();
+  }
+  function seenText(iso) {
+  if (!iso) return "не в сети";
+  const d = new Date(iso);
+  return "был(а) " + d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) + " в " +
+    d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  }
+  function renderMembers() {
+  $("mode-lock").checked = state.lock;
+  $("mode-new-readonly").checked = state.newReadonly;
+  const list = state.members;
+  $("members-empty").hidden = !list || list.length > 0;
+  $("members-list").replaceChildren(...(list || [{ loading: true }]).map((m) => {
+    if (m.loading) return el("li", { class: "muted", text: "Загружаем участников…" });
+    const state_ = el("span", { class: "member-state" + (m.online ? " online" : ""),
+      text: (m.online ? "в сети" : seenText(m.seen)) + (m.readonly ? " · только просмотр" : state.lock ? " · рисует, когда выключите режим" : " · может рисовать") });
+    return el("li", { class: "member" },
+      el("span", { class: "member-name", title: m.name }, document.createTextNode(m.name), state_),
+      el("button", { class: "btn", type: "button", text: m.readonly ? "Разрешить" : "Только просмотр",
+        "aria-label": (m.readonly ? "Разрешить рисовать: " : "Только просмотр: ") + m.name,
+        onclick: () => send({ t: "readonly", tag: m.tag, on: !m.readonly }) }),
+      el("button", { class: "btn danger", type: "button", text: "Исключить", "aria-label": "Исключить: " + m.name,
+        onclick: () => { $("members-dialog").close(); askMember(m); } }));
+  }));
+  }
+  // Открытое окно участников следит за входами и выходами.
+  function refreshMembers() { if (isCreator() && $("members-dialog").open) send({ t: "members" }); }
+  function setMode(patch) { send({ t: "mode", ...patch }); }
 
   /* Индикаторы: участники N/15, заполненность доски, сохранение */
   function fmt(n) { return n.toLocaleString("ru-RU"); }
@@ -2298,9 +2347,10 @@ export function startBoard(opts) {
   if (!state.ready) return;   // до снимка доски события уже учтены в нём
   switch (msg.t) {
     case "join":
-      state.peers.set(msg.peer.id, { name: msg.peer.name, color: msg.peer.color, creator: msg.peer.creator,
+      state.peers.set(msg.peer.id, { name: msg.peer.name, tag: msg.peer.tag, color: msg.peer.color, creator: msg.peer.creator,
         readonly: Boolean(msg.peer.readonly), cursor: null });
       renderPeers();
+      refreshMembers();
       toast(`${msg.peer.name} подключился`);
       break;
     case "leave": {
@@ -2308,6 +2358,7 @@ export function startBoard(opts) {
       if (peer && peer.node) peer.node.remove();
       state.peers.delete(msg.id);
       renderPeers();
+      refreshMembers();
       invalidate();
       break;
     }
@@ -2350,16 +2401,41 @@ export function startBoard(opts) {
       applyOrder(msg.ids, msg.to === "front");
       break;
     case "readonly": {
-      let name = "";
       for (const id of msg.ids) {
-        if (state.me && id === state.me.id) applyReadonly(msg.on);
+        if (state.me && id === state.me.id) { state.me.readonly = msg.on; applyReadonly(viewOnlyPeer(state.me)); }
         const p = state.peers.get(id);
-        if (p) { p.readonly = msg.on; name = p.name; }
+        if (p) p.readonly = msg.on;
       }
+      const name = msg.name || "";
       if (isCreator() && name) toast(msg.on ? `«${name}» теперь только смотрит` : `«${name}» снова может рисовать`, "ok");
+      if (state.members) {
+        const m = state.members.find((x) => x.tag === msg.tag);
+        if (m) { m.readonly = msg.on; renderMembers(); }
+      }
       renderPeers();
       break;
     }
+    case "mode": {
+      state.lock = Boolean(msg.lock);
+      state.newReadonly = Boolean(msg.newReadonly);
+      const wasReadonly = state.readonly;
+      if (state.me) applyReadonly(viewOnlyPeer(state.me), msg.lockChanged);
+      if (msg.lockChanged && isCreator()) {
+        toast(state.lock ? "Теперь доску редактируете только вы" : "Участники снова рисуют по своим правам", "ok");
+      } else if (msg.lockChanged && wasReadonly !== state.readonly) {
+        toast(state.readonly ? "Сейчас доску редактирует только её создатель: можно смотреть и масштабировать"
+          : "Создатель доски снова разрешил рисовать", state.readonly ? "" : "ok");
+      } else if (msg.lockChanged && state.lock) {
+        toast("Сейчас доску редактирует только её создатель");
+      }
+      if ($("members-dialog").open) renderMembers();
+      renderPeers();
+      break;
+    }
+    case "members":
+      state.members = msg.items || [];
+      if ($("members-dialog").open) renderMembers();
+      break;
     case "reject":
       state.pending.delete(msg.id);
       removeStroke(msg.id);
@@ -2376,6 +2452,10 @@ export function startBoard(opts) {
       markChanged();
       break;
     case "code":
+      if (!msg.code) {  // доска урока: кода нет, исключённый просто больше не войдёт
+        if (msg.kicked) toast(`Участник «${msg.kicked}» исключён`, "ok");
+        break;
+      }
       state.code = msg.code;
       rememberCode(BOARD_ID, msg.code);
       $("new-code-input").value = "";
@@ -2430,16 +2510,20 @@ export function startBoard(opts) {
   state.lessonBoard = Boolean(msg.board.lesson);
   // Приглашает только создатель; у доски урока кода нет — участники входят из урока.
   $("invite-btn").hidden = !state.me.creator || state.lessonBoard;
+  $("members-btn").hidden = !state.me.creator;
+  state.lock = Boolean(msg.mode && msg.mode.lock);
+  state.newReadonly = Boolean(msg.mode && msg.mode.newReadonly);
+  if ($("members-dialog").open) { if (state.me.creator) send({ t: "members" }); else $("members-dialog").close(); }
 
   renderChat(msg.chat || []);
 
   state.peers.clear();
   $("cursors").replaceChildren();
-  for (const p of msg.peers) state.peers.set(p.id, { name: p.name, color: p.color, creator: p.creator,
+  for (const p of msg.peers) state.peers.set(p.id, { name: p.name, tag: p.tag, color: p.color, creator: p.creator,
     readonly: Boolean(p.readonly), cursor: null });
   state.committedDirty = true;
   renderPeers();
-  applyReadonly(msg.you.readonly);   // запрет мог измениться, пока связи не было
+  applyReadonly(viewOnlyPeer(state.me));   // запрет мог измениться, пока связи не было
   setStatus("В сети", "green");
   renderMeters();
   renderSaved();
@@ -2460,6 +2544,10 @@ export function startBoard(opts) {
   fileBtn.append(icon("file"));
   $("invite-btn").prepend(icon("users"));
   $("invite-btn").hidden = true;
+  $("members-btn").append(icon("shield"));
+  $("members-btn").addEventListener("click", openMembers);
+  $("mode-lock").addEventListener("change", (e) => { setMode({ lock: e.target.checked }); e.target.checked = state.lock; });
+  $("mode-new-readonly").addEventListener("change", (e) => { setMode({ newReadonly: e.target.checked }); e.target.checked = state.newReadonly; });
   every(renderSaved, 30000);
   if (store.get("chatOpen", false)) setChat(true);
   buildToolbar();

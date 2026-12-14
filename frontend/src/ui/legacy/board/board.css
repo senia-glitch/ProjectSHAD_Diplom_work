@@ -260,6 +260,21 @@
 .board-page .toolbar.view-only :is(.swatch, .swatch-picker, .size-preview, .size-range, .size-input, .opacity-icon, .opacity-value, .opacity-range) { opacity: .35; }
 .board-page .toolbar.view-only :is(.swatch, .size-range, .opacity-range):disabled, .board-page .toolbar.view-only .swatch-custom:disabled { cursor: not-allowed; }
 .board-page [role="menuitem"]:disabled { opacity: .45; cursor: not-allowed; }
+/* Участники и права (окно создателя доски). */
+.board-page .members-dialog { width: min(540px, calc(100vw - 32px)); }
+.board-page .check-row { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; font-size: 14px; cursor: pointer; }
+.board-page .check-row input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.board-page .check-row .hint { display: block; font-size: 12.5px; color: var(--muted); }
+.board-page .members-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: min(320px, 45vh); overflow: auto; }
+.board-page .member { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.board-page .member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.board-page .member-state { display: block; font-size: 12px; color: var(--muted); }
+.board-page .member-state.online { color: var(--green, #3fb950); }
+.board-page .member .btn { padding: 4px 10px; font-size: 12.5px; min-height: 0; }
+@media (max-width: 480px) {
+.board-page .member { grid-template-columns: 1fr auto; }
+.board-page .member-name { grid-column: 1 / -1; }
+}
 .board-page .dialog-section { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
 .board-page .code-value { font: 600 16px ui-monospace, "Cascadia Mono", Consolas, monospace !important; letter-spacing: .12em; }
 .board-page .chat-meter { font: 500 12px var(--sans); color: var(--muted); padding: 2px 8px; border-radius: 999px; background: var(--surface-2); font-variant-numeric: tabular-nums; }
@@ -279,6 +294,10 @@
 @media (max-width: 480px) {
 .board-page #invite-btn { width: var(--ctl); padding: 0; }
 .board-page #invite-btn .btn-label { display: none; }
+/* На телефоне тема переключается в общей шапке сайта: место — под название доски. */
+.board-page .theme-btn { display: none; }
+/* Заполненность доски на телефоне — только когда она почти полна (жёлтый и красный уровни). */
+.board-page .meter:not([data-level="amber"]):not([data-level="red"]) { display: none; }
 }
 @media (max-width: 720px) {
 .board-page .chat { position: absolute; inset: 0; width: auto; border-left: 0; z-index: 26; }

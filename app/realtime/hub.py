@@ -50,13 +50,13 @@ class Peer:
     creator: bool = False
     # Пользователь платформы: только на сервере (панель чата доски), участникам не отправляется.
     user_id: int = 0
-    # Только просмотр (решение создателя доски): любые правки доски отклоняются.
+    # Личный запрет создателя доски «только просмотр»; общий режим доски — Room.edit_lock.
     readonly: bool = False
     id: str = field(default_factory=lambda: secrets.token_hex(4))
     closed: bool = False
 
     def public(self):
-        return {'id': self.id, 'name': self.name, 'color': self.color, 'creator': self.creator,
+        return {'id': self.id, 'tag': self.tag, 'name': self.name, 'color': self.color, 'creator': self.creator,
                 'readonly': self.readonly}
 
     def send(self, message: dict | str):
@@ -125,6 +125,8 @@ class Room:
         self.board_id = board_id
         self.title = title
         self.lesson = False  # доска урока: без кода, приглашать некого
+        self.edit_lock = False  # «Редактирую только я»: правят только создатель доски
+        self.new_readonly = False  # новые участники входят в режиме просмотра
         self.creator_key = creator_key
         self.peers: dict[str, Peer] = {}
         self.save_lock = asyncio.Lock()
@@ -281,9 +283,16 @@ class Room:
         self.touch()
         return rec
 
+    def view_only(self, peer: Peer) -> bool:
+        return not peer.creator and (peer.readonly or self.edit_lock)
+
+    def mode(self) -> dict:
+        return {'lock': self.edit_lock, 'newReadonly': self.new_readonly}
+
     def init_message(self, peer: Peer, limits: dict) -> str:
         head = _dumps({'t': 'init', 'you': {**peer.public(), 'tag': peer.tag},
                        'board': {'id': self.board_id, 'title': self.title, 'lesson': self.lesson},
+                       'mode': self.mode(),
                        'peers': [p.public() for p in self.peers.values() if p is not peer],
                        'chat': [m.public() for m in self.chat],
                        'savedAt': self.saved_at.isoformat() if self.saved_at else None,
@@ -339,6 +348,7 @@ class Hub:
                 snap = await run('boards.load', BoardIdDTO(board_id=board_id))
                 room = Room(board_id, snap.title, snap.creator_key, chat_keep=self.chat_keep, saved_at=snap.saved_at)
                 room.lesson = snap.lesson_id is not None
+                room.edit_lock, room.new_readonly = snap.edit_lock, snap.new_readonly
                 for s in snap.strokes:
                     room.strokes[s.key] = StrokeRec(
                         key=s.key, author=s.author, tag=author_tag(s.author), tool=s.tool, color=s.color,

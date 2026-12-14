@@ -26,7 +26,7 @@ from app.scenarios.boards.boards import (BOARD_ID_PATTERN, CHAT_MAX_CHARS, KEY_P
                                          MemberBoardDTO, OwnedBoardDTO, OwnerDTO, SetCodeDTO, StrokeDTO,
                                          UserRefDTO, LessonBoardDTO, LessonBoardRef, checked_code, author_tag,
                                          user_key, BoardIdDTO, IdsOp, ImageRefDTO, StoreImageDTO, StoredImage,
-                                         ReadonlyDTO, StyleOp, TransformOp)
+                                         ReadonlyDTO, StyleOp, TransformOp, BoardModeDTO, MemberSeenDTO)
 
 router = APIRouter(tags=['boards'])
 log = logging.getLogger('app.board')
@@ -193,6 +193,46 @@ async def _read_limited(request: Request, limit: int, what: str = 'Файл') ->
         if len(body) > limit:
             raise PayloadTooLarge(f'{what} больше {_megabytes(limit)}')
     return bytes(body)
+
+
+_TAG = re.compile(r'^[0-9a-f]{12}$')
+
+
+async def member_target(room, board_id: str, msg: dict):
+    """Участник, которым управляет создатель: по id вкладки в сети или по метке tag — и тот, кто
+    сейчас не на доске. -> (ключ автора, имя) или None. Создатель доски целью быть не может."""
+    peer = room.peers.get(msg.get('id')) if isinstance(msg.get('id'), str) else None
+    if peer is not None:
+        return None if peer.creator else (peer.author, peer.name)
+    tag = msg.get('tag')
+    if not isinstance(tag, str) or not _TAG.match(tag):
+        return None
+    for p in room.peers.values():
+        if p.tag == tag:
+            return None if p.creator else (p.author, p.name)
+    members = await run('boards.members', BoardIdDTO(board_id=board_id))
+    for m in members.items:
+        if author_tag(m.author) == tag:
+            return m.author, m.name or 'Участник'
+    return None
+
+
+async def member_list(room, board_id: str) -> list[dict]:
+    """Список участников для создателя: сначала те, кто в сети, затем остальные по последнему входу."""
+    members = await run('boards.members', BoardIdDTO(board_id=board_id))
+    online = {p.author: p for p in room.peers.values() if not p.creator}
+    items, seen = [], set()
+    for m in members.items:
+        p = online.get(m.author)
+        items.append({'tag': author_tag(m.author), 'name': p.name if p else (m.name or 'Участник'),
+                      'readonly': m.readonly, 'online': p is not None,
+                      'seen': m.last_seen_at.isoformat() if m.last_seen_at else None})
+        seen.add(m.author)
+    for author, p in online.items():  # в сети, но записи ещё нет (гонка со входом)
+        if author not in seen:
+            items.insert(0, {'tag': p.tag, 'name': p.name, 'readonly': p.readonly, 'online': True, 'seen': None})
+    items.sort(key=lambda i: not i['online'])
+    return items
 
 
 def view_only_replies(room, kind: str, msg: dict) -> list:
@@ -435,6 +475,12 @@ async def board_socket(ws: WebSocket, board_id: str):
         await _deny(ws, denied)
         return
 
+    if admitted.via != 'creator':
+        try:  # имя и время входа — для списка участников у создателя; без них доска всё равно работает
+            await run('boards.member_seen', MemberSeenDTO(board_id=board_id, author=author,
+                                                          user_id=principal['user_id']))
+        except Exception:
+            log.exception('board member_seen failed')
     room = await hub.open(board_id)
     try:
         if len(room.peers) >= cfg.max_peers:
@@ -443,7 +489,7 @@ async def board_socket(ws: WebSocket, board_id: str):
         peer = Peer(ws=ws, author=author, tag=author_tag(author), name=clean_name(who.name),
                     color=room.next_color(), queue=asyncio.Queue(maxsize=cfg.send_queue),
                     creator=room.creator_key == author, user_id=principal['user_id'],
-                    readonly=admitted.readonly and room.creator_key != author)
+                    readonly=admitted.member_readonly and room.creator_key != author)
         hub.join(room, peer)
         peer.send(room.init_message(peer, limits()))
     finally:
@@ -470,7 +516,7 @@ async def board_socket(ws: WebSocket, board_id: str):
                 kind = None
 
             try:
-                if kind in EDIT_KINDS and peer.readonly:
+                if kind in EDIT_KINDS and room.view_only(peer):
                     for reply in view_only_replies(room, kind, msg):
                         peer.send(reply)
                     continue
@@ -553,35 +599,62 @@ async def board_socket(ws: WebSocket, board_id: str):
                     peer.send({'t': 'code', 'code': new.code})
 
                 elif kind == 'kick':
-                    target = room.peers.get(msg.get('id')) if isinstance(msg.get('id'), str) else None
                     if not peer.creator:
                         peer.send({'t': 'error', 'message': 'Исключать участников может только создатель доски'})
                         continue
-                    if target is None or target.creator or target.author == peer.author:
+                    target = await member_target(room, board_id, msg)
+                    if target is None or target[0] == peer.author:
                         peer.send({'t': 'error', 'message': 'Этого участника нельзя исключить'})
                         continue
-                    await run('boards.ban', BanDTO(board_id=board_id, author=target.author))
-                    new = await run('boards.set_code', SetCodeDTO(board_id=board_id))
+                    author, name = target
+                    await run('boards.ban', BanDTO(board_id=board_id, author=author))
                     # Все вкладки исключённого: тот же ключ автора.
-                    for other in [p for p in room.peers.values() if p.author == target.author]:
+                    for other in [p for p in room.peers.values() if p.author == author]:
                         await hub.kick(room, other)
-                    peer.send({'t': 'code', 'code': new.code, 'kicked': target.name})
+                    if room.lesson:  # у доски урока кода нет: вход закрывает запись об исключении
+                        peer.send({'t': 'code', 'code': None, 'kicked': name})
+                    else:
+                        new = await run('boards.set_code', SetCodeDTO(board_id=board_id))
+                        peer.send({'t': 'code', 'code': new.code, 'kicked': name})
+                    peer.send({'t': 'members', 'items': await member_list(room, board_id)})
 
                 elif kind == 'readonly':
-                    target = room.peers.get(msg.get('id')) if isinstance(msg.get('id'), str) else None
                     on = msg.get('on')
                     if not peer.creator:
                         peer.send({'t': 'error', 'message': 'Права участников меняет только создатель доски'})
                         continue
-                    if target is None or target.creator or target.author == peer.author or not isinstance(on, bool):
+                    target = await member_target(room, board_id, msg)
+                    if target is None or target[0] == peer.author or not isinstance(on, bool):
                         peer.send({'t': 'error', 'message': 'Этому участнику права изменить нельзя'})
                         continue
-                    await run('boards.set_readonly', ReadonlyDTO(board_id=board_id, author=target.author, readonly=on))
+                    author, name = target
+                    await run('boards.set_readonly', ReadonlyDTO(board_id=board_id, author=author, readonly=on))
                     # Все вкладки участника (один ключ автора) — сразу; в базе — для следующих входов.
-                    same = [p for p in room.peers.values() if p.author == target.author]
+                    same = [p for p in room.peers.values() if p.author == author]
                     for other in same:
                         other.readonly = on
-                    room.broadcast({'t': 'readonly', 'ids': [p.id for p in same], 'on': on, 'by': peer.name})
+                    room.broadcast({'t': 'readonly', 'ids': [p.id for p in same], 'tag': author_tag(author),
+                                    'name': name, 'on': on, 'by': peer.name})
+
+                elif kind == 'members':
+                    if not peer.creator:
+                        peer.send({'t': 'error', 'message': 'Список участников видит только создатель доски'})
+                        continue
+                    peer.send({'t': 'members', 'items': await member_list(room, board_id)})
+
+                elif kind == 'mode':
+                    if not peer.creator:
+                        peer.send({'t': 'error', 'message': 'Режим доски меняет только её создатель'})
+                        continue
+                    lock, new_ro = msg.get('lock'), msg.get('newReadonly')
+                    if not isinstance(lock, (bool, type(None))) or not isinstance(new_ro, (bool, type(None))):
+                        peer.send({'t': 'error', 'message': 'Некорректные данные'})
+                        continue
+                    mode = await run('boards.set_mode', BoardModeDTO(board_id=board_id, edit_lock=lock,
+                                                                     new_readonly=new_ro))
+                    changed = room.edit_lock != mode.edit_lock
+                    room.edit_lock, room.new_readonly = mode.edit_lock, mode.new_readonly
+                    room.broadcast({'t': 'mode', **room.mode(), 'by': peer.name, 'lockChanged': changed})
 
                 elif kind == 'ping':
                     peer.send({'t': 'pong'})

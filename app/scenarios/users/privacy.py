@@ -138,6 +138,8 @@ class ExportMyDataScenario(BaseScenario):
         await put('boards_owned', 'SELECT * FROM boards WHERE owner_id = :u ORDER BY created_at')
         await put('board_chat_messages_sent', 'SELECT * FROM board_chat_messages WHERE author_key = :k ORDER BY id',
                   {'k': user_key(uid)})
+        await put('board_memberships', 'SELECT board_id, banned, readonly, joined_at, last_seen_at '
+                  'FROM board_members WHERE author_key = :k ORDER BY joined_at', {'k': user_key(uid)})
         # Картинки, вставленные на доски: сведения о файлах (сами файлы открываются на доске).
         await put('board_images_uploaded', 'SELECT board_id, image_key, mime, width, height, size, created_at '
                   'FROM board_images WHERE author_key = :k ORDER BY created_at', {'k': user_key(uid)})
