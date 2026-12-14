@@ -65,7 +65,7 @@
         </label>
         <div class="row actions">
           <button type="submit" class="btn primary" :disabled="privacyBusy || !privacyChanged">
-            {{ privacyBusy ? 'Сохранение…' : 'Сохранить и выпустить редакцию' }}
+            {{ privacyBusy ? 'Сохранение…' : privacyAction }}
           </button>
         </div>
       </form>
@@ -138,6 +138,13 @@ const operatorChanged = computed(() => {
   return Boolean(p && Object.keys(operator).some((k) => operator[k] !== (p.operator[k] || '')))
 })
 const privacyChanged = computed(() => operatorChanged.value || newEdition.value)
+// Подпись кнопки — ровно то, что произойдёт: без изменений выпускать нечего.
+const privacyAction = computed(() => {
+  const next = (privacy.value?.version ?? 0) + 1
+  if (operatorChanged.value) return `Сохранить реквизиты и выпустить редакцию № ${next}`
+  if (newEdition.value) return `Выпустить редакцию № ${next}`
+  return 'Сохранить'
+})
 
 function applyPrivacy(data) {
   privacy.value = data
@@ -155,7 +162,9 @@ async function savePrivacy() {
     privacyError.value = 'Некорректная почта для обращений'
     return
   }
-  const ok = await askConfirm('Выпустить новую редакцию?', 'Ученикам и репетиторам потребуется подтвердить согласие с новой редакцией политики.', { okText: 'Выпустить' })
+  const ok = await askConfirm(`Выпустить редакцию № ${privacy.value.version + 1}?`,
+    (operatorChanged.value ? 'Новые реквизиты попадут в политику. ' : '') +
+    'Ученикам и репетиторам потребуется подтвердить согласие с новой редакцией политики.', { okText: 'Выпустить' })
   if (!ok) return
   privacyBusy.value = true
   privacyError.value = ''

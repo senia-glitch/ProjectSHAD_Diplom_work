@@ -79,7 +79,8 @@ async def get_student_user_id(db, student_id: int):
     return rows[0]["user_id"] if rows else None
 
 
-async def notify_user(db, user_id: int, ntype: str, text: str) -> None:
+async def notify_user(db, user_id: int, ntype: str, text: str, extra: dict | None = None) -> None:
+    """extra — служебные поля уведомления (например, config_id заявки), в тексте не показываются."""
     try:
         if TIME_MARK.search(text):
             try:
@@ -90,9 +91,22 @@ async def notify_user(db, user_id: int, ntype: str, text: str) -> None:
         data = serialize_for_db("notifications", {
             "user_id": user_id,
             "type": ntype,
-            "payload": {"text": text},
+            "payload": {"text": text, **(extra or {})},
         })
         await db.create("notifications", data)
+    except Exception:
+        pass
+
+
+async def resolve_link_requests(db, config_id: int) -> None:
+    """На заявку на связь ответили или её отозвали: уведомление о ней больше не новое
+    (иначе всплывает запоздалым сообщением «… просит добавить вас» уже после ответа)."""
+    try:
+        await db.query(
+            "UPDATE notifications SET read_at = :now WHERE type = 'link_requested' AND read_at IS NULL "
+            "AND payload::jsonb ->> 'config_id' = CAST(:cid AS text)",
+            {"now": datetime.datetime.now(datetime.UTC).replace(tzinfo=None), "cid": str(config_id)},
+            channel="write")
     except Exception:
         pass
 

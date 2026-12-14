@@ -116,6 +116,10 @@ def test_preserved_product_actions_on_postgresql(monkeypatch, tmp_path, configur
             request("PATCH", f"/tutor/bookings/{bid}", tutor, {"start_time": "09:00"})
             request("GET", f"/student/tutors/{tid}/slots", student, params=date_range, status=404)
             request("POST", f"/student/configurations/{cid}/accept", student)
+            # Заявки, на которые ответили или которые отозвали, больше не всплывают как новые.
+            requests = [n for n in request("GET", "/notifications", student)["notifications"]
+                        if "просит добавить" in n["text"]]
+            assert requests and all(n["read"] for n in requests)
             slots = request("GET", f"/student/tutors/{tid}/slots", student, params=date_range)
             assert slots["slots"]
             lesson_body = {"start_time": future.isoformat(), "end_time": (future + timedelta(hours=1)).isoformat(),

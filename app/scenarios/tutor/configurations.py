@@ -14,16 +14,17 @@ from app.utils.configurations import (
     resolve_allow_self_booking,
     sync_allow_self_booking_into_whitelist,
 )
-from app.utils.notifications import notify_user, get_user_name, get_student_user_id
+from app.utils.notifications import notify_user, resolve_link_requests, get_user_name, get_student_user_id
 from app.utils.configurations import initial_link_state, validate_link_receiver
 from app.utils.clock import utc_now
 
 
-async def _notify_link(db, student_user_id: int, tutor_name: str, pending: bool) -> None:
+async def _notify_link(db, student_user_id: int, tutor_name: str, pending: bool, config_id: int) -> None:
     if pending:
         await notify_user(
             db, student_user_id, "link_requested",
             f"Репетитор {tutor_name} просит добавить вас в свои ученики — ответьте на странице «Репетиторы»",
+            {"config_id": config_id},
         )
     else:
         await notify_user(db, student_user_id, "link_created", f"Репетитор {tutor_name} привязал вас")
@@ -371,7 +372,7 @@ class TutorCreateConfigurationByCodeScenario(BaseScenario):
             raise
 
         tutor_name = await get_user_name(self._db, token.user_id)
-        await _notify_link(self._db, target_user_id, tutor_name, require_consent)
+        await _notify_link(self._db, target_user_id, tutor_name, require_consent, config["id"])
 
         return TutorCreateConfigurationByCodeResponse(
             config_id=config["id"],
@@ -467,6 +468,7 @@ class TutorDeleteConfigurationScenario(BaseScenario):
             raise ForbiddenError("You do not own this configuration")
 
         await self._db.delete("configurations", dto.config_id)
+        await resolve_link_requests(self._db, dto.config_id)
 
         student_user_id = await get_student_user_id(self._db, rows[0]["student_id"])
         if student_user_id is not None:
@@ -555,6 +557,7 @@ class TutorAcceptConfigurationScenario(BaseScenario):
         token = extract_token_info(dto.access_token)
         config = await _own_link(self._db, token.user_id, dto.config_id)
         await self._db.update("configurations", config["id"], {"status": "ACTIVE"})
+        await resolve_link_requests(self._db, config["id"])
         student_user_id = await get_student_user_id(self._db, config["student_id"])
         if student_user_id is not None:
             name = await get_user_name(self._db, token.user_id)
@@ -569,6 +572,7 @@ class TutorDeclineConfigurationScenario(BaseScenario):
         token = extract_token_info(dto.access_token)
         config = await _own_link(self._db, token.user_id, dto.config_id)
         await self._db.delete("configurations", config["id"])
+        await resolve_link_requests(self._db, config["id"])
         student_user_id = await get_student_user_id(self._db, config["student_id"])
         if student_user_id is not None:
             name = await get_user_name(self._db, token.user_id)

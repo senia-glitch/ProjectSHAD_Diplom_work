@@ -8,18 +8,19 @@ from app.utils.configurations import (
     build_configuration_create_data,
     resolve_allow_self_booking,
 )
-from app.utils.notifications import notify_user, get_user_name, get_tutor_user_id
+from app.utils.notifications import notify_user, resolve_link_requests, get_user_name, get_tutor_user_id
 from app.utils.configurations import initial_link_state, validate_link_receiver
 from app.utils.clock import utc_now
 from app.utils.safe_parse import to_dt
 from app.scenarios.tutor.profile import effective_work_status, profile_payload
 
 
-async def _notify_link(db, tutor_user_id: int, student_name: str, pending: bool) -> None:
+async def _notify_link(db, tutor_user_id: int, student_name: str, pending: bool, config_id: int) -> None:
     if pending:
         await notify_user(
             db, tutor_user_id, "link_requested",
             f"Ученик {student_name} просит добавить его в ваши ученики — ответьте на странице «Ученики»",
+            {"config_id": config_id},
         )
     else:
         await notify_user(db, tutor_user_id, "link_created", f"Ученик {student_name} привязался к вам")
@@ -298,7 +299,7 @@ class StudentCreateConfigurationScenario(BaseScenario):
             raise
 
         student_name = await get_user_name(self._db, token.user_id)
-        await _notify_link(self._db, dto.tutor_user_id, student_name, require_consent)
+        await _notify_link(self._db, dto.tutor_user_id, student_name, require_consent, config["id"])
 
         return StudentCreateConfigurationResponse(
             config_id=config["id"],
@@ -378,7 +379,7 @@ class StudentCreateConfigurationByCodeScenario(BaseScenario):
             raise
 
         student_name = await get_user_name(self._db, token.user_id)
-        await _notify_link(self._db, target_user_id, student_name, require_consent)
+        await _notify_link(self._db, target_user_id, student_name, require_consent, config["id"])
 
         return StudentCreateConfigurationByCodeResponse(
             config_id=config["id"],
@@ -412,6 +413,7 @@ class StudentDeleteConfigurationScenario(BaseScenario):
             raise NotFoundError("Configuration not found")
 
         await self._db.delete("configurations", dto.config_id)
+        await resolve_link_requests(self._db, dto.config_id)
 
         tutor_user_id = await get_tutor_user_id(self._db, rows[0]["tutor_id"])
         if tutor_user_id is not None:
@@ -451,6 +453,7 @@ class StudentAcceptConfigurationScenario(BaseScenario):
         token = extract_token_info(dto.access_token)
         config = await _own_link(self._db, token.user_id, dto.config_id)
         await self._db.update("configurations", config["id"], {"status": "ACTIVE"})
+        await resolve_link_requests(self._db, config["id"])
         tutor_user_id = await get_tutor_user_id(self._db, config["tutor_id"])
         if tutor_user_id is not None:
             name = await get_user_name(self._db, token.user_id)
@@ -465,6 +468,7 @@ class StudentDeclineConfigurationScenario(BaseScenario):
         token = extract_token_info(dto.access_token)
         config = await _own_link(self._db, token.user_id, dto.config_id)
         await self._db.delete("configurations", config["id"])
+        await resolve_link_requests(self._db, config["id"])
         tutor_user_id = await get_tutor_user_id(self._db, config["tutor_id"])
         if tutor_user_id is not None:
             name = await get_user_name(self._db, token.user_id)
