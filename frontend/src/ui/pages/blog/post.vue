@@ -21,7 +21,7 @@
         <div v-if="post.tags.length" class="tags post-tags">
           <router-link v-for="t in post.tags" :key="t" class="tag" :to="{ path: post.owner ? '/' : '/blog', query: { tag: t } }">#{{ t }}</router-link>
         </div>
-        <div v-if="post.owner && post.status === 'published'" class="post-like">
+        <div v-if="post.status === 'published'" class="post-like">
           <LikeButton :count="post.like_count" :liked="post.liked" :busy="liking" @toggle="toggleLike" />
         </div>
 

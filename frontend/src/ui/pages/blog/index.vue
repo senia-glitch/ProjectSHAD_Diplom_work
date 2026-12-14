@@ -55,7 +55,10 @@
                 <button v-for="t in post.tags" :key="t" type="button" class="tag" :class="{ active: t === tag }" :aria-pressed="t === tag" @click="setTag(t === tag ? null : t)">#{{ t }}</button>
               </div>
               <div class="feed-actions">
-                <span class="meta"><UiIcon name="chat" class="meta-ico" /> {{ post.comment_count }} {{ commentsWord(post.comment_count) }}</span>
+                <span class="row feed-stats">
+                  <LikeButton :count="post.like_count" :liked="post.liked" :busy="liking.has(post.id)" @toggle="toggleLike(post)" />
+                  <router-link class="meta" :to="`/blog/posts/${post.id}#comments-title`"><UiIcon name="chat" class="meta-ico" /> {{ post.comment_count }} {{ commentsWord(post.comment_count) }}</router-link>
+                </span>
                 <router-link class="feed-open" :to="`/blog/posts/${post.id}`">Открыть →</router-link>
               </div>
             </article>
@@ -106,8 +109,10 @@ import GuideOffer from '../../blocks/onboarding/GuideOffer.vue'
 import { UiIcon, UserAvatar } from '../../components/index.js'
 import MarkdownView from '../../components/MarkdownView.vue'
 import { useLogout, useUser } from '../../composables/index.js'
-import { loadAuthor, loadAuthors, loadFeed } from '../../../logic/actions/index.js'
+import { likePost, loadAuthor, loadAuthors, loadFeed } from '../../../logic/actions/index.js'
+import { toast } from '../../legacy/testing/kit.js'
 import { commentsWord, formatDate } from './blogFormat.js'
+import LikeButton from './LikeButton.vue'
 
 const PAGE = 10
 const route = useRoute()
@@ -127,6 +132,25 @@ const seenTags = ref([])
 const loading = ref(false)
 const error = ref('')
 const expanded = reactive(new Set())
+const liking = reactive(new Set())
+
+// «Нравится» прямо в ленте; гостя ведём ко входу и возвращаем в ту же ленту.
+async function toggleLike(post) {
+  if (!isLoggedIn.value) {
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  liking.add(post.id)
+  try {
+    const res = await likePost(post.id)
+    post.liked = res.liked
+    post.like_count = res.like_count
+  } catch (e) {
+    toast(e.message || 'Не удалось отметить запись', 'error')
+  } finally {
+    liking.delete(post.id)
+  }
+}
 const cutPosts = reactive(new Set())
 const searchText = ref(query.value)
 const authorChoice = ref(authorId.value ? String(authorId.value) : '')
@@ -206,6 +230,8 @@ watch(authorId, loadSide, { immediate: true })
 .authors a:hover, .authors a[aria-current='page'] { background: var(--surface-2); text-decoration: none; }
 .feed-who a { color: var(--text); }
 .meta-ico { width: 16px; height: 16px; display: inline-block; vertical-align: -3px; }
+.feed-stats { gap: 14px; align-items: center; }
+.feed-stats a.meta { color: var(--muted); }
 .load-more { justify-self: center; }
 @media (max-width: 600px) {
   .search-form { flex-wrap: wrap; }
