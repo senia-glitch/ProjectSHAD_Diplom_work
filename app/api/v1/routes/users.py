@@ -1,5 +1,5 @@
 from core import run
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
 from app.api.access import external_scenario
 from app.api.v1.dependencies import get_current_user
 from app.scenarios.users.change_password import ChangePasswordDTO, ChangePasswordResponse
@@ -8,6 +8,7 @@ from app.scenarios.users.get_me import GetMeDTO, GetMeResponse
 from app.scenarios.users.register import RegisterUserDTO, RegisterUserResponse
 from app.scenarios.users.update_me import UpdateMeDTO, UpdateMeResponse
 from app.scenarios.users.privacy import ConsentAcceptDTO, ConsentStatus, MeDTO, PersonalDataExport
+from app.core.auth_guard import register_limit
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -15,7 +16,8 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 @router.post("/register", response_model=RegisterUserResponse)
 @external_scenario("users.register_user", core="register")
-async def register_user(dto: RegisterUserDTO):
+async def register_user(request: Request, dto: RegisterUserDTO):
+    register_limit.hit(request.client.host if request.client else "unknown")
     return await run("register", dto)
 
 

@@ -1,4 +1,4 @@
-from core import run
+from core import ValidationError, run
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 from app.api.access import external_scenario
@@ -6,14 +6,23 @@ from app.scenarios.auth.login import LoginDTO, LoginResponse
 from app.scenarios.auth.logout import LogoutDTO, LogoutResponse
 from app.scenarios.auth.refresh import RefreshDTO, RefreshResponse
 from app.scenarios.admin.panel import AdminKeyLoginDTO, AdminKeyLoginResponse
+from app.core.auth_guard import login_guard
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=LoginResponse)
 @external_scenario("auth.login", core="login")
-async def login(dto: LoginDTO):
-    return await run("login", dto)
+async def login(request: Request, dto: LoginDTO):
+    ip = request.client.host if request.client else "unknown"
+    login_guard.check(ip, dto.username)
+    try:
+        result = await run("login", dto)
+    except ValidationError:  # неверный логин или пароль; заблокированная запись — не перебор
+        login_guard.failed(ip, dto.username)
+        raise
+    login_guard.succeeded(ip, dto.username)
+    return result
 
 
 @router.post("/refresh", response_model=RefreshResponse)
