@@ -261,7 +261,7 @@
       <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
         <div class="modal" role="dialog" aria-modal="true" aria-labelledby="add-student-title" data-onb="students-add-dialog">
           <h3 id="add-student-title" class="modal-title">Добавить ученика</h3>
-          <p class="modal-desc">Введите личный код ученика — он указан в его профиле</p>
+          <p class="modal-desc">Введите личный код ученика — он указан у ученика в разделе «Репетиторы» и в профиле</p>
           <div class="form-group">
             <label class="form-label" for="personal-code">Личный код</label>
             <input

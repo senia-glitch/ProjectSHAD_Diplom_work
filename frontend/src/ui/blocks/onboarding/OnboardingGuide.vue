@@ -2,7 +2,15 @@
   <Teleport :to="layer">
     <template v-if="guide && step && item">
       <div v-if="ring" class="onb-ring" :style="ring" aria-hidden="true"></div>
+      <button
+        v-if="collapsed"
+        type="button"
+        class="onb-pill"
+        :aria-label="`Развернуть подсказку: ${item?.title || ''}`"
+        @click="collapsed = false"
+      >Подсказка · шаг {{ idx + 1 }} из {{ guide.steps.length }}</button>
       <section
+        v-else
         class="onb-card"
         :class="[`onb-card--${place}`, { 'onb-card--dock': docked }]"
         :style="cardStyle"
@@ -13,7 +21,10 @@
       >
         <div class="onb-top">
           <span class="onb-step">{{ item?.title || 'Подсказка' }} · шаг {{ idx + 1 }} из {{ guide.steps.length }}</span>
-          <button type="button" class="onb-x" aria-label="Закрыть подсказку" title="Закрыть" @click="close">×</button>
+          <span class="onb-top-btns">
+            <button type="button" class="onb-x" aria-label="Свернуть подсказку" title="Свернуть" @click="collapsed = true">–</button>
+            <button type="button" class="onb-x" aria-label="Закрыть подсказку" title="Закрыть" @click="close">×</button>
+          </span>
         </div>
         <div class="onb-title">{{ step.title }}</div>
         <div class="onb-text">{{ step.text }}</div>
@@ -54,7 +65,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MarkdownView from '../../components/MarkdownView.vue'
-import { useOnboarding, useUser } from '../../composables/index.js'
+import { useEscapeKey, useOnboarding, useUser } from '../../composables/index.js'
 import { BLOCKS, findTarget, guideFor, onStepRoute, stepHome, stepIndex } from '../../composables/onboardingCatalog.js'
 import { toast } from '../../legacy/testing/kit.js'
 
@@ -64,6 +75,8 @@ const MISSING_TICKS = 4
 const GAP = 14
 const CARD_W = 320
 const EDGE = 12
+const SCROLL_TRIES = 3
+const SCROLL_RETRY_MS = 1200
 
 const route = useRoute()
 const router = useRouter()
@@ -71,11 +84,14 @@ const onb = useOnboarding()
 const { userId, role } = useUser()
 
 const showPost = ref(false)
+useEscapeKey(() => showPost.value, () => { showPost.value = false })
 const checking = ref(false)
 const ring = ref(null)
 const cardStyle = ref({})
 const place = ref('bottom')
 const docked = ref(true)
+// Свёрнутая подсказка не закрывает поля, с которыми работают; новый шаг её раскрывает.
+const collapsed = ref(false)
 
 const run = onb.run
 const guide = computed(() => (run.value ? guideFor(run.value.key) : null))
@@ -94,7 +110,11 @@ let token = 0
 let signalBase = 0
 let missing = 0
 let lastCheck = 0
-let scrolled = false
+// Прокрутка к цели шага: повторяется, пока цель ни разу не была на экране
+// (плавную прокрутку может прервать закрытие окна справки), но не дольше SCROLL_TRIES раз.
+let seen = false
+let scrollTries = 0
+let scrolledAt = 0
 
 function goTo(i) {
   onb.goTo(i)
@@ -138,7 +158,9 @@ async function pollCheck() {
 async function enterStep() {
   const my = ++token
   missing = 0
-  scrolled = false
+  seen = false
+  scrollTries = 0
+  scrolledAt = 0
   lastCheck = Date.now()
   const st = step.value
   if (!st) return
@@ -169,7 +191,7 @@ function layout(target) {
   if (vw < 640) return
   docked.value = false
   const h = 200
-  const space = { bottom: vh - r.bottom, top: r.top, right: vw - r.right, left: r.left }
+  const space = { bottom: vh - r.bottom, top: r.top - header, right: vw - r.right, left: r.left }
   const need = { bottom: h + GAP, top: h + GAP, right: CARD_W + GAP, left: CARD_W + GAP }
   const order = [step.value.prefer || 'bottom', 'bottom', 'top', 'left', 'right']
   const p = order.find((k) => space[k] >= need[k]) || 'dock'
@@ -179,15 +201,16 @@ function layout(target) {
   let top
   if (p === 'bottom' || p === 'top') {
     left = clamp(r.left + r.width / 2 - CARD_W / 2, EDGE, vw - CARD_W - EDGE)
-    top = p === 'bottom' ? r.bottom + GAP : Math.max(EDGE, r.top - GAP - h)
+    top = p === 'bottom' ? r.bottom + GAP : Math.max(header + EDGE, r.top - GAP - h)
   } else if (p === 'left' || p === 'right') {
     left = p === 'left' ? r.left - GAP - CARD_W : r.right + GAP
-    top = clamp(r.top + r.height / 2 - h / 2, EDGE, vh - h - EDGE)
+    top = clamp(r.top + r.height / 2 - h / 2, header + EDGE, vh - h - EDGE)
   } else {
     docked.value = true
     cardStyle.value = dockStyle(target, vw, vh)
     return
   }
+  top = clamp(top, header + EDGE, Math.max(header + EDGE, vh - h - EDGE))
   cardStyle.value = { left: `${left}px`, top: `${top}px`, width: `${CARD_W}px` }
 }
 
@@ -221,6 +244,19 @@ function dockStyle(target, vw, vh) {
   return best.s
 }
 
+// Верхнее открытое модальное окно: showModal() делает всё вне него недоступным.
+function topModal() {
+  const open = [...document.querySelectorAll('dialog[open]')]
+  for (let i = open.length - 1; i >= 0; i -= 1) {
+    try {
+      if (open[i].matches(':modal')) return open[i]
+    } catch {
+      return open[i]
+    }
+  }
+  return null
+}
+
 function visible(sel) {
   return [...document.querySelectorAll(sel)].some((el) => {
     const r = el.getBoundingClientRect()
@@ -233,20 +269,37 @@ function tick() {
   if (!st || !run.value || !item.value) return
   if (offRoute.value) {
     ring.value = null
-    layer.value = 'body'
+    layer.value = topModal() || 'body'
     layout(null)
     return
   }
   const target = findTarget(st)
-  if (target && !scrolled) {
-    scrolled = true
+  if (target && !seen) {
     const r = target.getBoundingClientRect()
-    if (r.top < 70 || r.bottom > window.innerHeight - 40) target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const vh = window.innerHeight
+    const out = r.height > vh - 110 ? (r.bottom < 120 || r.top > vh - 120) : (r.top < 70 || r.bottom > vh - 40)
+    if (!out) seen = true
+    else if (scrollTries < SCROLL_TRIES && Date.now() - scrolledAt > SCROLL_RETRY_MS) {
+      scrollTries += 1
+      scrolledAt = Date.now()
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }
   }
   if (!target) ring.value = null
-  const modal = target?.closest('dialog[open]') || null
+  const own = target?.closest('dialog[open]') || null
+  // Цель закрыта чужим модальным окном (или её нет, а окно открыто): подсказку кладём
+  // в это окно, иначе её кнопки не нажать; рамку не рисуем — цель всё равно недоступна.
+  const blocker = own ? null : topModal()
+  const modal = own || blocker
   if ((modal || 'body') !== layer.value) layer.value = modal || 'body'
-  layout(target)
+  if (blocker) {
+    ring.value = null
+    docked.value = true
+    place.value = 'dock'
+    cardStyle.value = dockStyle(blocker, window.innerWidth, window.innerHeight)
+  } else {
+    layout(target)
+  }
   const until = st.until || {}
   if (until.sel && visible(until.sel)) return advance()
   if (until.signal && (onb.signals.value[until.signal] || 0) > signalBase) return advance()
@@ -270,6 +323,7 @@ watch(onb.dataVersion, () => {
 })
 watch(() => [run.value?.key, run.value?.step, run.value?.replay], () => {
   ring.value = null
+  collapsed.value = false
   if (run.value) enterStep()
 }, { immediate: true })
 
@@ -304,6 +358,15 @@ onBeforeUnmount(() => clearInterval(timer))
   font-size: 18px; line-height: 1; padding: 0 2px;
 }
 .onb-x:hover { color: var(--text); }
+.onb-top-btns { display: inline-flex; align-items: center; gap: 6px; }
+.onb-pill {
+  position: fixed; z-index: 1200; right: 20px; bottom: 20px;
+  background: var(--surface); color: var(--text); cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line-strong)); border-radius: 999px;
+  padding: 8px 14px; font-size: 12px; font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.onb-pill:hover { border-color: var(--accent); }
 .onb-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
 .onb-text { font-size: 13px; line-height: 1.5; }
 .onb-note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }

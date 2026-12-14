@@ -129,4 +129,21 @@ describe('onboardingCatalog', () => {
     expect(stepHome(step)).toBe('/upcoming')
     expect(stepHome({ route: '/boards' })).toBe('/boards')
   })
+
+  it('предложение выбирает сценарий, который начинается на открытой странице', async () => {
+    const { pickOffer } = await import('./onboardingCatalog.js')
+    const open = [{ key: 'schedule.create_lesson' }, { key: 'schedule.booking_windows' }, { key: 'schedule.run_lesson' }]
+    expect(pickOffer(open, '/schedule').key).toBe('schedule.create_lesson')
+    expect(pickOffer(open, '/bookings').key).toBe('schedule.booking_windows')
+    expect(pickOffer(open, '/lessons/7').key).toBe('schedule.run_lesson')
+    expect(pickOffer(open, '/somewhere').key).toBe('schedule.create_lesson')
+    expect(pickOffer([], '/schedule')).toBe(null)
+  })
+
+  it('приглашение на доску: сначала открытое окно, потом кнопка и панель', async () => {
+    const { GUIDES } = await import('./onboardingCatalog.js')
+    const invite = GUIDES['boards.create'].steps.find((s) => s.id === 'invite')
+    expect(invite.sel[0]).toBe('#invite-dialog[open] form')
+    expect(invite.sel.slice(1)).toEqual(['#invite-btn', '.board-bar'])
+  })
 })

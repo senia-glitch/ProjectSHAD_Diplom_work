@@ -9,21 +9,25 @@
 </template>
 
 <script setup>
-// Ненавязчивое предложение на странице блока: первый непройденный сценарий.
+// Ненавязчивое предложение на странице блока: первый непройденный сценарий,
+// а если у блока несколько страниц — тот, что начинается на открытой.
 // Исчезает, если результат уже есть в данных, сценарий пройден, скрыт или идёт сейчас.
 // Вернуть скрытый сценарий можно из справки «?».
 import { computed, onMounted, reactive, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useOnboarding } from '../../composables/index.js'
-import { guideFor, guideStatus } from '../../composables/onboardingCatalog.js'
+import { guideFor, guideStatus, pickOffer } from '../../composables/onboardingCatalog.js'
 
 const props = defineProps({ block: { type: String, required: true } })
 const onb = useOnboarding()
+const route = useRoute()
 const doneByData = reactive({})
 const checked = reactive({})
 
 const offer = computed(() => {
   if (onb.run.value) return null
-  return onb.forBlock(props.block).find((i) => checked[i.key] && guideStatus(i, doneByData[i.key]) === 'new') || null
+  const open = onb.forBlock(props.block).filter((i) => checked[i.key] && guideStatus(i, doneByData[i.key]) === 'new')
+  return pickOffer(open, route.path)
 })
 
 async function dismiss() {

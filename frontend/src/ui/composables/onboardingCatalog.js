@@ -60,7 +60,7 @@ export const GUIDES = {
       {
         id: 'add', route: '/students', sel: ['[data-onb="students-add"]'], prefer: 'bottom',
         title: 'Добавьте ученика по личному коду',
-        text: 'Код ученик видит в своём профиле — попросите его прислать код. Затем нажмите «Добавить ученика».',
+        text: 'Код ученик видит в разделе «Репетиторы» (и в профиле) — попросите его прислать код. Затем нажмите «Добавить ученика».',
         until: { sel: '[data-onb="students-code"]' }, skipIf: 'tutorHasLink',
       },
       {
@@ -92,7 +92,7 @@ export const GUIDES = {
       {
         id: 'open', route: '/schedule', sel: ['[data-onb="lesson-add"]', '[data-onb="lesson-creator"]'], prefer: 'left',
         title: 'Откройте форму урока',
-        text: 'Уроки создаются справа от сетки: нажмите «Добавить урок». Сначала переключите вид на «Неделя», если открыт календарь.',
+        text: 'Уроки создаются в панели «Создать урок» рядом с сеткой: нажмите «Добавить урок». Сначала переключите вид на «Неделя», если открыт календарь.',
         until: { sel: '[data-onb="lesson-form"]' },
       },
       {
@@ -104,7 +104,7 @@ export const GUIDES = {
       {
         id: 'result', route: '/schedule', sel: ['[data-onb="schedule-grid"]'], prefer: 'top',
         title: 'Урок в расписании',
-        text: 'Ученик видит урок у себя и получает уведомление. Нажмите на урок: справа — участники, перенос и удаление.',
+        text: 'Ученик видит урок у себя и получает уведомление. Нажмите на урок — в панели «Информация» участники, перенос и удаление.',
         manual: true,
       },
     ],
@@ -115,7 +115,7 @@ export const GUIDES = {
       {
         id: 'open', route: '/bookings', sel: ['[data-onb="booking-creator"]'], prefer: 'left',
         title: 'Откройте окна для самозаписи',
-        text: 'Бронь — время, в которое ученики сами записываются на урок. Нажмите на сетку в нужный час или «+» справа.',
+        text: 'Бронь — время, в которое ученики сами записываются на урок. Нажмите на сетку в нужный час или «+» в панели «Создать бронь».',
         until: { sel: '[data-onb="booking-form"]' },
       },
       {
@@ -213,9 +213,9 @@ export const GUIDES = {
       },
       {
         // Кнопка появляется после подключения к доске; до того подсвечена панель доски.
-        id: 'invite', route: '/boards', sel: ['#invite-btn', '.board-bar'], prefer: 'bottom',
+        id: 'invite', route: '/boards', sel: ['#invite-dialog[open] form', '#invite-btn', '.board-bar'], prefer: 'bottom',
         title: 'Пригласите ученика',
-        text: '«Пригласить» в панели доски — код и ссылка. Ученик вводит код на своей странице «Доски».',
+        text: 'Код и ссылка — в окне «Пригласить»: после создания оно открывается само, потом — кнопкой в панели доски. Ученик вводит код на своей странице «Доски».',
         manual: true,
       },
       {
@@ -269,7 +269,7 @@ export const GUIDES = {
       {
         id: 'write', route: '/blog/manage', sel: ['[data-onb="blog-editor"]'], prefer: 'right',
         title: 'Заголовок и текст',
-        text: 'Текст в Markdown: панель кнопок, картинки и видео по ссылке. Справа — предпросмотр.',
+        text: 'Текст в Markdown: панель кнопок, картинки и видео по ссылке. Предпросмотр — рядом с редактором.',
         manual: true,
       },
       {
@@ -399,7 +399,7 @@ export const GUIDES = {
       {
         id: 'after', route: ['/upcoming', '/lessons'], sel: ['[data-onb="lesson-summary"]', '[data-onb="lesson-join"]'], prefer: 'top',
         title: 'После урока',
-        text: 'Здесь появится итог от репетитора. Отменить урок можно в «Расписании», пока не прошёл срок отмены.',
+        text: 'Здесь появится итог от репетитора. Отменить урок можно здесь же или в «Ближайших уроках», пока не прошёл срок отмены.',
         manual: true,
       },
     ],
@@ -511,6 +511,16 @@ export function stepIndex(guide, id) {
 export function onStepRoute(step, path) {
   const routes = Array.isArray(step?.route) ? step.route : [step?.route]
   return routes.some((r) => r && (path === r || path.startsWith(`${r}/`)))
+}
+
+// Предложение на странице блока: сценарий, который начинается на открытой странице,
+// иначе первый из непройденных (у блока «Расписание» несколько страниц).
+export function pickOffer(open, path) {
+  const here = open.find((i) => {
+    const first = guideFor(i.key)?.steps?.[0]
+    return !!first && onStepRoute(first, path)
+  })
+  return here || open[0] || null
 }
 
 export function stepHome(step) {

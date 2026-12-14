@@ -1,7 +1,7 @@
 <template>
   <MainLayout :is-logged-in="isLoggedIn" :role="role" @logout="handleLogout">
     <div ref="root" class="pp testing-host" @click="onLinkClick">
-      <GuideOffer block="testing" />
+      <Teleport v-if="offerSlot" :to="offerSlot"><GuideOffer block="testing" /></Teleport>
       <Teleport v-if="helpSlot" :to="helpSlot"><HelpButton block="testing" /></Teleport>
       <div v-if="loading" class="skeleton tall" aria-hidden="true"></div>
       <div v-if="error" class="notice error" role="alert">{{ error }}</div>
@@ -41,6 +41,8 @@ const loading = ref(false)
 const error = ref('')
 // Кнопка «?» встраивается в заголовок страницы модуля после её отрисовки.
 const helpSlot = ref(null)
+// Предложение подсказки — под заголовком, как на остальных страницах.
+const offerSlot = ref(null)
 const onboarding = useOnboarding()
 let token = 0
 let skipGuard = false
@@ -49,6 +51,7 @@ async function render(target = route) {
   const name = PAGES[target.name]?.[role.value]
   const current = ++token
   helpSlot.value = null
+  offerSlot.value = null
   resetLeaveGuard()
   error.value = ''
   if (!name) {
@@ -70,6 +73,11 @@ async function render(target = route) {
       slot.className = 'testing-help-slot'
       h1.append(slot)
       helpSlot.value = slot
+      const head = h1.closest('.toolbar') || h1
+      const offer = document.createElement('div')
+      offer.className = 'testing-offer-slot'
+      head.after(offer)
+      offerSlot.value = offer
     }
   } catch (e) {
     if (current !== token) return
