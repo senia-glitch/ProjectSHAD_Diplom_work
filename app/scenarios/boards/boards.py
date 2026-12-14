@@ -182,9 +182,17 @@ class StyleOp(BaseModel):
 
 
 class IdsOp(BaseModel):
-    """Удаление или перенос на передний (front) / задний (back) план."""
+    """Удаление или перенос на передний (front) / задний (back) план.
+    restore — отмена переноса: каждый объект встаёт сразу за прежним соседом снизу (after; None — в самый низ)."""
     ids: list[ObjectKey] = Field(min_length=1, max_length=OPS_MAX_IDS)
-    to: Literal['front', 'back'] | None = None
+    to: Literal['front', 'back', 'restore'] | None = None
+    after: list[ObjectKey | None] | None = Field(default=None, max_length=OPS_MAX_IDS)
+
+    @model_validator(mode='after')
+    def check_restore(self):
+        if self.to == 'restore' and (self.after is None or len(self.after) != len(self.ids)):
+            raise ValueError('after: по одному соседу на объект')
+        return self
 
 
 class BoardFile(BaseModel):

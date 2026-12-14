@@ -69,6 +69,7 @@ const ICONS = {
   opacity: _svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" opacity=".45"/>'),
   front: _svg('<rect x="9" y="9" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M15 5V4.5A1.5 1.5 0 0 0 13.5 3h-9A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H5"/>'),
   back: _svg('<rect x="3" y="3" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M18 9h1.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 9 19.5V18"/>'),
+  widths: _svg('<path d="M4 6h16" stroke-width="1.5"/><path d="M4 12h16" stroke-width="3"/><path d="M4 18.5h16" stroke-width="4.5"/>'),
   shield: _svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>'),
   copy: _svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>'),
 };
@@ -308,6 +309,7 @@ export function startBoard(opts) {
   color: store.get("color", COLORS[0]),
   width: clampSize(store.get("width", 4)),
   opacity: clampOpacity(store.get("opacity", 100)),
+  scaleWidths: Boolean(store.get("scaleWidths", false)),   // толщина линий меняется вместе с размером выделения
   selection: new Set(),        // выделенные объекты (инструмент «Выделение»)
   preview: null,               // правка выделения до подтверждения сервера: {ids, sx, sy, tx, ty, waiting}
   band: null,                  // рамка выделения в мировых координатах
@@ -675,6 +677,12 @@ export function startBoard(opts) {
   return s.pts.map((x, i) => (i % 2 ? x * v.sy + v.ty : x * v.sx + v.tx));
   }
 
+  /* Толщина с учётом масштаба, который ждёт подтверждения (если толщина меняется вместе с размером). */
+  function widthOf(s) {
+  const v = state.preview;
+  return v && v.widthK && v.ids.has(s.id) ? scaledWidth(s.width, v.widthK) : s.width;
+  }
+
   function drawStroke(c, s) {
   if (!s.pts || s.pts.length < 2 || s.id === state.editing) return;
   const p = ptsOf(s);
@@ -684,13 +692,14 @@ export function startBoard(opts) {
   if (s.tool !== "eraser") c.globalAlpha = (s.opacity || 100) / 100;
   c.globalCompositeOperation = s.tool === "eraser" ? "destination-out" : "source-over";
   c.strokeStyle = c.fillStyle = s.tool === "eraser" ? "#000" : s.color;
-  c.lineWidth = s.width;
+  const width = widthOf(s);
+  c.lineWidth = width;
   c.lineCap = "round";
   c.lineJoin = "round";
   c.beginPath();
   if (s.tool === "pen" || s.tool === "eraser") {
     if (p.length === 2) {
-      c.arc(p[0], p[1], s.width / 2, 0, Math.PI * 2);
+      c.arc(p[0], p[1], width / 2, 0, Math.PI * 2);
       c.fill();
       c.restore();
       return;
@@ -1099,8 +1108,26 @@ export function startBoard(opts) {
 
   const inverse = (m) => ({ sx: 1 / m.sx, sy: 1 / m.sy, tx: -m.tx / m.sx, ty: -m.ty / m.sy });
 
-  function transformObjects(ids, m, preview = false) {
-  if (sendTransform(ids, m, preview)) pushHistory({ k: "transform", ids: [...ids], m });
+  // Линии (не картинки и не надписи) — толщина меняется пропорционально площади рамки.
+  const WIDTH_TOOLS = new Set(["pen", "eraser", "line", "rect", "ellipse"]);
+  const widthFactor = (m) => Math.sqrt(Math.abs(m.sx * m.sy));
+  const scaledWidth = (w, k) => clampSize(w * k);
+  function widthChanges(ids, k) {
+  const before = [], after = [];
+  for (const id of ids) {
+    const s = state.index.get(id);
+    if (!s || !WIDTH_TOOLS.has(s.tool)) continue;
+    const w = scaledWidth(s.width, k);
+    if (w !== s.width) { before.push({ id, width: s.width }); after.push({ id, width: w }); }
+  }
+  return after.length ? { before, after } : null;
+  }
+
+  /* widths — толщина линий вместе с масштабом: одна запись в истории, отменяется вместе с размером. */
+  function transformObjects(ids, m, preview = false, widths = null) {
+  if (!sendTransform(ids, m, preview)) return;
+  if (widths) { applyStyle(widths.after); sendStyle(widths.after); }
+  pushHistory({ k: "transform", ids: [...ids], m, widths });
   }
 
   const STYLE_FIELDS = ["opacity", "color", "width", "text", "pts"];
@@ -1181,10 +1208,64 @@ export function startBoard(opts) {
   markChanged();
   }
 
-  function orderSelection(to) {
-  const ids = existing([...state.selection]);
-  if (!ids.length || !online()) return;
+  /* Отмена переноса: каждый объект встаёт сразу за прежним соседом снизу (как на сервере). */
+  function restoreOrder(ids, after) {
+  const present = new Map();
+  ids.forEach((id, i) => { if (state.index.has(id) && !present.has(id)) present.set(id, after[i]); });
+  if (!present.size) return;
+  const follow = new Map();
+  for (const [id, a] of present) {
+    const key = a && a !== id && state.index.has(a) ? a : null;
+    if (!follow.has(key)) follow.set(key, []);
+    follow.get(key).push(id);
+  }
+  const out = [], placed = new Set();
+  const emit = (start) => {
+    const stack = [...start].reverse();
+    while (stack.length) {
+      const id = stack.pop();
+      if (placed.has(id)) continue;
+      placed.add(id);
+      out.push(state.index.get(id));
+      stack.push(...[...(follow.get(id) || [])].reverse());
+    }
+  };
+  emit(follow.get(null) || []);
+  for (const s of state.strokes) if (!present.has(s.id)) emit([s.id]);
+  for (const id of present.keys()) if (!placed.has(id)) out.push(state.index.get(id));
+  state.strokes = out;
+  state.committedDirty = true;
+  invalidate();
+  markChanged();
+  }
+
+  // Порядок снизу вверх и сосед снизу у каждого — чтобы перенос можно было отменить.
+  function orderSnapshot(ids) {
+  const chosen = new Set(ids), out = { ids: [], after: [] };
+  let prev = null;
+  for (const s of state.strokes) {
+    if (chosen.has(s.id)) { out.ids.push(s.id); out.after.push(prev); }
+    prev = s.id;
+  }
+  return out;
+  }
+  function sendOrder(ids, to) {
   for (const part of chunks(ids)) send({ t: "order", ids: part, to });
+  }
+  function sendRestore(snap) {
+  const ids = existing(snap.ids);
+  if (!ids.length || !online()) return false;
+  for (let i = 0; i < snap.ids.length; i += OPS_CHUNK) {
+    send({ t: "order", to: "restore", ids: snap.ids.slice(i, i + OPS_CHUNK), after: snap.after.slice(i, i + OPS_CHUNK) });
+  }
+  return true;
+  }
+
+  function orderSelection(to) {
+  const snap = orderSnapshot(existing([...state.selection]));
+  if (!snap.ids.length || !online()) return;
+  sendOrder(snap.ids, to);
+  pushHistory({ k: "order", to, snap });
   }
 
   function duplicateSelection() {
@@ -1215,12 +1296,15 @@ export function startBoard(opts) {
       for (const id of ids) send({ t: "remove", id });
     } else if (e.k === "transform") {
       if (!sendTransform(e.ids, inverse(e.m))) continue;
+      if (e.widths) sendStyle(e.widths.before);
     } else if (e.k === "style") {
       if (!sendStyle(e.before)) continue;
     } else if (e.k === "delete") {
       const back = e.strokes.filter((s) => !state.index.has(s.id));
       if (!back.length) continue;
       readd(back);
+    } else if (e.k === "order") {
+      if (!sendRestore(e.snap)) continue;
     }
     state.redo.push(e);
     break;
@@ -1237,12 +1321,18 @@ export function startBoard(opts) {
       readd(e.strokes);
     } else if (e.k === "transform") {
       if (!sendTransform(e.ids, e.m)) continue;
+      if (e.widths) sendStyle(e.widths.after);
     } else if (e.k === "style") {
       if (!sendStyle(e.after)) continue;
     } else if (e.k === "delete") {
       const ids = existing(e.strokes.map((s) => s.id));
       if (!ids.length) continue;
       deleteObjects(ids, false);
+    } else if (e.k === "order") {
+      const ids = existing(e.snap.ids);
+      if (!ids.length || !online()) continue;
+      e.snap = orderSnapshot(ids);   // порядок мог измениться после отмены
+      sendOrder(e.snap.ids, e.to);
     }
     state.history.push(e);
     break;
@@ -1409,11 +1499,29 @@ export function startBoard(opts) {
   placeSelbar(gesture && gesture.type !== "select-wait" ? null : b);
   }
 
+  /* Переключатель: толщина линий меняется вместе с размером выделения (запоминается на устройстве). */
+  const widthsBtn = ibtn({ icon: "widths", tip: "", onclick: () => {
+    state.scaleWidths = !state.scaleWidths;
+    store.set("scaleWidths", state.scaleWidths);
+    syncWidthsBtn();
+    toast(state.scaleWidths ? "Толщина линий будет меняться вместе с размером" : "Толщина линий при изменении размера сохраняется");
+  } });
+  function syncWidthsBtn() {
+  const tip = state.scaleWidths ? "Толщина линий меняется вместе с размером — выключить"
+    : "Толщина линий не меняется при изменении размера — включить";
+  widthsBtn.classList.toggle("on", state.scaleWidths);
+  widthsBtn.setAttribute("aria-pressed", String(state.scaleWidths));
+  widthsBtn.setAttribute("aria-label", tip);
+  widthsBtn.dataset.tip = tip;
+  }
+  syncWidthsBtn();
+
   /* Панель действий над выделением: над рамкой (или под ней у верхнего края). */
   const selbar = el("div", { class: "selbar", role: "toolbar", "aria-label": "Выделенные объекты", hidden: true },
     ibtn({ icon: "front", tip: "На передний план", onclick: () => orderSelection("front") }),
     ibtn({ icon: "back", tip: "На задний план", onclick: () => orderSelection("back") }),
     ibtn({ icon: "copy", tip: "Дублировать (Ctrl+D)", onclick: duplicateSelection }),
+    widthsBtn,
     ibtn({ icon: "trash", tip: "Удалить (Delete)", danger: true, onclick: () => deleteObjects([...state.selection]) }));
   stage.append(selbar);
 
@@ -1631,7 +1739,8 @@ export function startBoard(opts) {
   } else {
     return;
   }
-  state.preview = { ids: new Set(g.ids), ...g.m, waiting: new Set() };
+  state.preview = { ids: new Set(g.ids), ...g.m, waiting: new Set(),
+    widthK: g.type === "select-resize" && state.scaleWidths ? widthFactor(g.m) : 0 };
   state.committedDirty = true;
   invalidate();
   }
@@ -1657,7 +1766,8 @@ export function startBoard(opts) {
     } else if (g.m.sx === 1 && g.m.sy === 1 && g.m.tx === 0 && g.m.ty === 0) {
       state.preview = null;
     } else {
-      transformObjects(g.ids, g.m, true);
+      const k = g.type === "select-resize" && state.scaleWidths ? widthFactor(g.m) : 1;
+      transformObjects(g.ids, g.m, true, k !== 1 ? widthChanges(g.ids, k) : null);
     }
     state.committedDirty = true;
     invalidate();
@@ -2398,7 +2508,8 @@ export function startBoard(opts) {
       syncToolbar();
       break;
     case "order":
-      applyOrder(msg.ids, msg.to === "front");
+      if (msg.to === "restore") restoreOrder(msg.ids, msg.after || []);
+      else applyOrder(msg.ids, msg.to === "front");
       break;
     case "readonly": {
       for (const id of msg.ids) {

@@ -570,6 +570,12 @@ async def board_socket(ws: WebSocket, board_id: str):
                     if op.to is None:
                         peer.send({'t': 'error', 'message': 'Некорректные данные'})
                         continue
+                    if op.to == 'restore':
+                        moved, after = room.restore_order(op.ids, op.after)
+                        if moved:
+                            room.broadcast({'t': 'order', 'ids': moved, 'to': 'restore', 'after': after,
+                                            'from': peer.id})
+                        continue
                     moved = room.reorder(op.ids, op.to == 'front')
                     if moved:
                         room.broadcast({'t': 'order', 'ids': moved, 'to': op.to, 'from': peer.id})

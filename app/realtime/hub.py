@@ -270,6 +270,40 @@ class Room:
         self.touch()
         return list(moved)
 
+    def restore_order(self, keys: list[str], afters: list[str | None]) -> tuple[list[str], list[str | None]]:
+        """Отмена переноса: объекты (в прежнем порядке снизу вверх) встают сразу за прежними соседями снизу.
+        Сосед, которого уже нет, — в самый низ; объект без цепочки до остальных (испорченные данные) — наверх."""
+        pairs, seen = [], set()
+        for k, a in zip(keys, afters):
+            if k in self.strokes and k not in seen:
+                seen.add(k)
+                pairs.append((k, a if a in self.strokes and a != k else None))
+        if not pairs:
+            return [], []
+        follow: dict[str | None, list[str]] = {}
+        for k, a in pairs:
+            follow.setdefault(a, []).append(k)
+        order: list[str] = []
+        placed: set[str] = set()
+
+        def emit(start: list[str]):
+            stack = list(reversed(start))
+            while stack:
+                k = stack.pop()
+                if k in placed:
+                    continue
+                placed.add(k)
+                order.append(k)
+                stack.extend(reversed(follow.get(k, ())))
+
+        emit(follow.get(None, []))
+        for k in [k for k in self.strokes if k not in seen]:
+            emit([k])
+        order.extend(k for k, _ in pairs if k not in placed)
+        self.strokes = {k: self.strokes[k] for k in order}
+        self.touch()
+        return [k for k, _ in pairs], [a for _, a in pairs]
+
     def clear(self):
         self.strokes.clear()
         self.values = 0
