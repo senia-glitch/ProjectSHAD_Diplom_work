@@ -30,6 +30,14 @@ services:
       BOARD_ALLOWED_ORIGINS: ${BOARD_ALLOWED_ORIGINS:-}
       BOARD_RETENTION_DAYS: ${BOARD_RETENTION_DAYS:-365}
       BOARD_AUTOSAVE_MINUTES: ${BOARD_AUTOSAVE_MINUTES:-2}
+      # Восстановление пароля по почте: без адреса сайта и SMTP выключено.
+      SHAD_PUBLIC_URL: ${SHAD_PUBLIC_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      MAIL_FROM: ${MAIL_FROM:-}
     logging: *logging
 
   web:

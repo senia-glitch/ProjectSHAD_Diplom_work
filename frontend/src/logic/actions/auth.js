@@ -7,6 +7,7 @@ import {
   postLogout,
   postRegister,
   postDeleteMe, postChangePassword,
+  getPasswordResetInfo, postPasswordResetRequest, postPasswordResetConfirm,
   getMyConsent,
   postMyConsent,
   getMyDataExport,
@@ -205,3 +206,16 @@ export async function deleteMyAccount() {
   await postDeleteMe()
   clearPersistedSession()
 }
+
+// ----- Восстановление пароля по почте -----
+// Доступно, только если на сервере настроены адрес сайта и отправка писем.
+export async function passwordResetAvailable() {
+  try {
+    return Boolean((await getPasswordResetInfo()).available)
+  } catch {
+    return false
+  }
+}
+export const requestPasswordReset = (login) => postPasswordResetRequest(login.trim())
+// После смены пароля все сеансы закрыты сервером: на этом устройстве тоже входим заново.
+export const confirmPasswordReset = (token, newPassword) => postPasswordResetConfirm(token, newPassword)

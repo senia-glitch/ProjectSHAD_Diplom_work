@@ -432,5 +432,26 @@
     "action": "onboarding.progress",
     "response": "OnboardingList",
     "scenario": "onboarding.progress"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/auth/password-reset",
+    "action": "auth.password_reset_info",
+    "response": "PasswordResetInfo",
+    "scenario": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password-reset/request",
+    "action": "auth.password_reset_request",
+    "response": "ResetRequested",
+    "scenario": "request_password_reset"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/password-reset/confirm",
+    "action": "auth.password_reset_confirm",
+    "response": "PasswordChanged",
+    "scenario": "confirm_password_reset"
   }
 ]

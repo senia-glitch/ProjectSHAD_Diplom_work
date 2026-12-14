@@ -9,6 +9,8 @@ const TestingHost = () => import('../pages/testing/index.vue')
 export const routes = [
   { path: '/login', name: 'login', component: () => import('../pages/login/index.vue'), meta: { public: true } },
   { path: '/register', name: 'register', component: () => import('../pages/register/index.vue'), meta: { public: true } },
+  { path: '/forgot-password', name: 'forgot-password', component: () => import('../pages/forgot-password/index.vue'), meta: { public: true } },
+  { path: '/reset-password', name: 'reset-password', component: () => import('../pages/reset-password/index.vue'), meta: { public: true } },
   // Главная: гостю — страница о продукте, вошедшему — блог владельца (сессию восстанавливаем, если она есть).
   { path: '/', name: 'home', component: () => import('../pages/home/index.vue'), meta: { public: true, optionalAuth: true } },
   { path: '/how-it-works', name: 'how-it-works', component: () => import('../pages/how-it-works/index.vue'), meta: { public: true } },

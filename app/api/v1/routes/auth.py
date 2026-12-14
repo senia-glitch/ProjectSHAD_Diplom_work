@@ -1,4 +1,4 @@
-from core import ValidationError, run
+from core import CoreError, ValidationError, run
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 from app.api.access import external_scenario
@@ -6,7 +6,10 @@ from app.scenarios.auth.login import LoginDTO, LoginResponse
 from app.scenarios.auth.logout import LogoutDTO, LogoutResponse
 from app.scenarios.auth.refresh import RefreshDTO, RefreshResponse
 from app.scenarios.admin.panel import AdminKeyLoginDTO, AdminKeyLoginResponse
-from app.core.auth_guard import login_guard
+from app.core import mailer
+from app.core.auth_guard import login_guard, recovery_limit, reset_confirm_limit
+from app.scenarios.users.password_reset import (ConfirmResetDTO, PasswordChanged, RequestResetDTO,
+                                                ResetRequested)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -23,6 +26,41 @@ async def login(request: Request, dto: LoginDTO):
         raise
     login_guard.succeeded(ip, dto.username)
     return result
+
+
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+class PasswordResetInfo(BaseModel):
+    available: bool
+
+
+class ResetRequestBody(BaseModel):
+    login: str = Field(min_length=1, max_length=255)
+
+
+@router.get("/password-reset", response_model=PasswordResetInfo)
+@external_scenario("auth.password_reset_info")
+async def password_reset_info():
+    """Можно ли восстановить пароль по почте (на сервере настроены адрес сайта и отправка писем)."""
+    return PasswordResetInfo(available=mailer.settings().enabled)
+
+
+@router.post("/password-reset/request", response_model=ResetRequested)
+@external_scenario("auth.password_reset_request", core="request_password_reset")
+async def password_reset_request(request: Request, body: ResetRequestBody):
+    if not mailer.settings().enabled:
+        raise CoreError("Восстановление пароля по почте не настроено", http_status=503)
+    recovery_limit.hit(_ip(request))
+    return await run("request_password_reset", RequestResetDTO(login=body.login, ip=_ip(request)))
+
+
+@router.post("/password-reset/confirm", response_model=PasswordChanged)
+@external_scenario("auth.password_reset_confirm", core="confirm_password_reset")
+async def password_reset_confirm(request: Request, dto: ConfirmResetDTO):
+    reset_confirm_limit.hit(_ip(request))
+    return await run("confirm_password_reset", dto)
 
 
 @router.post("/refresh", response_model=RefreshResponse)

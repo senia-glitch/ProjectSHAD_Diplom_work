@@ -550,6 +550,21 @@ class PlatformSetting(SQLModel, table=True):
         sa.Integer, sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True))
 
 
+class PasswordReset(SQLModel, table=True):
+    """Запрос восстановления пароля: хранится только хеш одноразового токена из письма.
+    Ссылка действует час; использованная или устаревшая не принимается. Удаляется вместе с аккаунтом."""
+    __tablename__ = "password_resets"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(sa_column=sa.Column(
+        sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True))
+    token_hash: str = Field(sa_column=sa.Column(sa.String(64), nullable=False, unique=True))
+    created_at: Optional[datetime] = Field(default=None, sa_column=sa.Column(
+        sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")))
+    expires_at: datetime = Field(sa_column=_tz())
+    used_at: Optional[datetime] = Field(default=None, sa_column=_tz(nullable=True))
+    ip: Optional[str] = Field(default=None, sa_column=sa.Column(sa.String(64), nullable=True))
+
+
 class PdConsent(SQLModel, table=True):
     """Согласие пользователя на обработку персональных данных (152-ФЗ): редакция политики и момент.
     Удаляется вместе с аккаунтом — удаление аккаунта и есть отзыв согласия."""

@@ -146,6 +146,9 @@ class ExportMyDataScenario(BaseScenario):
         await put('blog_likes', 'SELECT * FROM blog_post_likes WHERE user_id = :u ORDER BY created_at')
         await put('notifications', 'SELECT id, type, payload, created_at, read_at FROM notifications '
                   'WHERE user_id = :u ORDER BY id')
+        # Восстановление пароля: когда запрашивали и с какого адреса (сами ссылки не хранятся).
+        await put('password_resets', 'SELECT created_at, expires_at, used_at, ip FROM password_resets '
+                  'WHERE user_id = :u ORDER BY created_at')
         await put('pd_consents', 'SELECT policy_version, policy_text, accepted_at FROM pd_consents WHERE user_id = :u '
                   'ORDER BY accepted_at')
         await put('onboarding_progress', 'SELECT scenario_key, state, updated_at FROM onboarding_progress '

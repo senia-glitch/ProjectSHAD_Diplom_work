@@ -66,3 +66,4 @@ class AttemptLimit:
 login_guard = LoginGuard()
 register_limit = AttemptLimit(30, 60 * 60, 'Слишком много регистраций с вашего адреса')
 recovery_limit = AttemptLimit(5, 15 * 60, 'Слишком много запросов восстановления пароля')
+reset_confirm_limit = AttemptLimit(20, 15 * 60, 'Слишком много попыток сменить пароль по ссылке')
