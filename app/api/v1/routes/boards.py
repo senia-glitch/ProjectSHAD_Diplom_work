@@ -26,7 +26,7 @@ from app.scenarios.boards.boards import (BOARD_ID_PATTERN, CHAT_MAX_CHARS, KEY_P
                                          MemberBoardDTO, OwnedBoardDTO, OwnerDTO, SetCodeDTO, StrokeDTO,
                                          UserRefDTO, LessonBoardDTO, LessonBoardRef, checked_code, author_tag,
                                          user_key, BoardIdDTO, IdsOp, ImageRefDTO, StoreImageDTO, StoredImage,
-                                         StyleOp, TransformOp)
+                                         ReadonlyDTO, StyleOp, TransformOp)
 
 router = APIRouter(tags=['boards'])
 log = logging.getLogger('app.board')
@@ -67,6 +67,16 @@ class WrongCode(BaseHTTPError):
 class Banned(BaseHTTPError):
     http_status = 403
     default_code = 4032
+
+
+class ViewOnly(BaseHTTPError):
+    http_status = 403
+    default_code = 4033
+
+
+VIEW_ONLY_MESSAGE = 'Создатель доски оставил вам только просмотр'
+# Всё, что меняет доску: участнику в режиме просмотра отвечаем отказом.
+EDIT_KINDS = frozenset({'stroke', 'transform', 'style', 'delete', 'order', 'remove', 'clear'})
 
 
 class CodeNotFound(BaseHTTPError):
@@ -185,16 +195,37 @@ async def _read_limited(request: Request, limit: int, what: str = 'Файл') ->
     return bytes(body)
 
 
-async def _require_member(request: Request, board_id: str, user: dict) -> str:
-    """Картинки доски доступны только её участникам: создателю, вошедшим по коду и участникам урока."""
+def view_only_replies(room, kind: str, msg: dict) -> list:
+    """Ответ участнику в режиме просмотра на попытку изменить доску: доска не меняется,
+    а клиент откатывает то, что успел показать (штрих — reject, удалённые объекты — обратно)."""
+    if kind == 'stroke':
+        sid = msg['stroke'].get('id') if isinstance(msg.get('stroke'), dict) else None
+        if isinstance(sid, str) and _KEY.match(sid):
+            return [{'t': 'reject', 'id': sid, 'message': VIEW_ONLY_MESSAGE}]
+    keys = [msg.get('id')] if kind == 'remove' else msg.get('ids') if kind == 'delete' else []
+    replies = []
+    for key in (keys if isinstance(keys, list) else [])[:cfg.max_strokes]:
+        rec = room.strokes.get(key) if isinstance(key, str) else None
+        if rec is not None:
+            replies.append('{"t":"stroke","from":"","stroke":%s}' % rec.wire())
+    op = msg.get('op') if isinstance(msg.get('op'), str) else None
+    replies.append({'t': 'error', 'message': VIEW_ONLY_MESSAGE, **({'op': op[:40]} if op else {})})
+    return replies
+
+
+async def _require_member(request: Request, board_id: str, user: dict, edit: bool = False) -> str:
+    """Картинки доски доступны только её участникам: создателю, вошедшим по коду и участникам урока.
+    edit — загрузка на доску: участнику в режиме просмотра она запрещена."""
     author = user_key(user['user_id'])
-    denied, _ = await admit(_client(request), board_id, author, '', user['user_id'])
+    denied, admitted = await admit(_client(request), board_id, author, '', user['user_id'])
     if denied in ('not_found', 'lesson_only'):
         raise NotFoundError('Доска не найдена')
     if denied == 'banned':
         raise Banned('Вы исключены из этой доски')
     if denied:
         raise WrongCode('Сначала войдите на доску по коду')
+    if edit and admitted.readonly:
+        raise ViewOnly(VIEW_ONLY_MESSAGE)
     return author
 
 
@@ -218,7 +249,7 @@ async def upload_board_image(request: Request, board_id: str = Path(pattern=BOAR
     if not _image_limiter.allow(str(user['user_id'])):
         raise TooManyRequests('Слишком много картинок подряд, подождите минуту')
     data = await _read_limited(request, cfg.max_image_bytes, 'Картинка')
-    author = await _require_member(request, board_id, user)
+    author = await _require_member(request, board_id, user, edit=True)
     return await run('boards.store_image', StoreImageDTO(board_id=board_id, author=author, data=data,
                                                          max_images=cfg.max_images))
 
@@ -254,7 +285,7 @@ async def import_board(request: Request, board_id: str = Path(pattern=BOARD_ID_P
         where = '.'.join(str(p) for p in first.get('loc', ()))
         raise BadBoardFile(f'Файл доски не распознан ({where or "формат"})')
     author = user_key(user['user_id'])
-    denied, _ = await admit(ip, board_id, author, req.code, user['user_id'])
+    denied, admitted = await admit(ip, board_id, author, req.code, user['user_id'])
     if denied == 'not_found':
         raise NotFoundError('Доска не найдена')
     if denied == 'banned':
@@ -265,6 +296,8 @@ async def import_board(request: Request, board_id: str = Path(pattern=BOARD_ID_P
         raise WrongCode('Неверный код доски')
     if denied:
         raise TooManyRequests('Слишком много неверных кодов, попробуйте позже')
+    if admitted.readonly:
+        raise ViewOnly(VIEW_ONLY_MESSAGE)
 
     # Картинки из файла получают новые ключи на этой доске. Картинка без файла остаётся,
     # только если она уже есть на этой доске (файл выгружен отсюда же), иначе пропускается.
@@ -397,7 +430,7 @@ async def board_socket(ws: WebSocket, board_id: str):
     if not _BOARD_ID.match(board_id):
         await _deny(ws, 'not_found')
         return
-    denied, _ = await admit(ip, board_id, author, hello.code, principal['user_id'])
+    denied, admitted = await admit(ip, board_id, author, hello.code, principal['user_id'])
     if denied:
         await _deny(ws, denied)
         return
@@ -409,7 +442,8 @@ async def board_socket(ws: WebSocket, board_id: str):
             return
         peer = Peer(ws=ws, author=author, tag=author_tag(author), name=clean_name(who.name),
                     color=room.next_color(), queue=asyncio.Queue(maxsize=cfg.send_queue),
-                    creator=room.creator_key == author, user_id=principal['user_id'])
+                    creator=room.creator_key == author, user_id=principal['user_id'],
+                    readonly=admitted.readonly and room.creator_key != author)
         hub.join(room, peer)
         peer.send(room.init_message(peer, limits()))
     finally:
@@ -436,6 +470,11 @@ async def board_socket(ws: WebSocket, board_id: str):
                 kind = None
 
             try:
+                if kind in EDIT_KINDS and peer.readonly:
+                    for reply in view_only_replies(room, kind, msg):
+                        peer.send(reply)
+                    continue
+
                 if kind == 'cursor':
                     x, y = msg.get('x'), msg.get('y')
                     if x is None:
@@ -527,6 +566,22 @@ async def board_socket(ws: WebSocket, board_id: str):
                     for other in [p for p in room.peers.values() if p.author == target.author]:
                         await hub.kick(room, other)
                     peer.send({'t': 'code', 'code': new.code, 'kicked': target.name})
+
+                elif kind == 'readonly':
+                    target = room.peers.get(msg.get('id')) if isinstance(msg.get('id'), str) else None
+                    on = msg.get('on')
+                    if not peer.creator:
+                        peer.send({'t': 'error', 'message': 'Права участников меняет только создатель доски'})
+                        continue
+                    if target is None or target.creator or target.author == peer.author or not isinstance(on, bool):
+                        peer.send({'t': 'error', 'message': 'Этому участнику права изменить нельзя'})
+                        continue
+                    await run('boards.set_readonly', ReadonlyDTO(board_id=board_id, author=target.author, readonly=on))
+                    # Все вкладки участника (один ключ автора) — сразу; в базе — для следующих входов.
+                    same = [p for p in room.peers.values() if p.author == target.author]
+                    for other in same:
+                        other.readonly = on
+                    room.broadcast({'t': 'readonly', 'ids': [p.id for p in same], 'on': on, 'by': peer.name})
 
                 elif kind == 'ping':
                     peer.send({'t': 'pong'})

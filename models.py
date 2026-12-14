@@ -371,11 +371,13 @@ class BoardChatMessage(SQLModel, table=True):
 
 
 class BoardMember(SQLModel, table=True):
-    """Кто входил на доску (повторный вход без кода); banned — исключён владельцем."""
+    """Кто входил на доску (повторный вход без кода); banned — исключён владельцем,
+    readonly — создатель доски оставил ему только просмотр."""
     __tablename__ = "board_members"
     board_id: str = Field(sa_column=sa.Column(sa.String(40), sa.ForeignKey("boards.id", ondelete="CASCADE"), primary_key=True))
     author_key: str = Field(sa_column=sa.Column(sa.String(40), primary_key=True))
     banned: bool = Field(default=False, sa_column=sa.Column(sa.Boolean, nullable=False, server_default=sa.false()))
+    readonly: bool = Field(default=False, sa_column=sa.Column(sa.Boolean, nullable=False, server_default=sa.false()))
     joined_at: Optional[datetime] = Field(default=None, sa_column=sa.Column(
         sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")))
 

@@ -311,6 +311,8 @@ class BoardAdmit(BaseModel):
     lesson_only: bool = False
     via: Literal['code', 'member', 'creator', 'lesson', ''] = ''
     banned: bool = False
+    # Создатель доски оставил участнику только просмотр: видит доску, но ничего не меняет.
+    readonly: bool = False
     code_tried: bool = False
     title: str = ''
     creator_key: str | None = None
@@ -343,6 +345,12 @@ class NewCode(BaseModel):
 class BanDTO(BaseModel):
     board_id: str = Field(pattern=BOARD_ID_PATTERN)
     author: str = Field(pattern=KEY_PATTERN)
+
+
+class ReadonlyDTO(BaseModel):
+    board_id: str = Field(pattern=BOARD_ID_PATTERN)
+    author: str = Field(pattern=KEY_PATTERN)
+    readonly: bool
 
 
 class BoardSnapshot(BaseModel):
@@ -520,7 +528,7 @@ async def _lesson_access(db, board_id: str, user_id: int) -> bool:
 class AdmitToBoard(BaseScenario):
     async def execute(self, dto):
         rows = await self._db.query(
-            'SELECT b.title, b.code_lookup, b.creator_key, b.lesson_id, m.banned FROM boards b '
+            'SELECT b.title, b.code_lookup, b.creator_key, b.lesson_id, m.banned, m.readonly FROM boards b '
             'LEFT JOIN board_members m ON m.board_id = b.id AND m.author_key = :author WHERE b.id = :id',
             {'id': dto.board_id, 'author': dto.author})
         # Доска без кода и без урока — из версии до кодов: войти на неё нельзя, для клиента её нет.
@@ -532,6 +540,7 @@ class AdmitToBoard(BaseScenario):
             return BoardAdmit(banned=True, **info)
         if row['creator_key'] == dto.author:
             return BoardAdmit(granted=True, via='creator', **info)
+        info['readonly'] = bool(row.get('readonly'))
         if row['lesson_id'] is not None:
             # Доска урока: право входа проверяется по уроку каждый раз (запись могли отменить).
             if dto.user_id and await _lesson_member(self._db, row['lesson_id'], dto.user_id):
@@ -576,6 +585,17 @@ class BanMember(BaseScenario):
             'INSERT INTO board_members (board_id, author_key, banned) VALUES (:id, :author, true) '
             'ON CONFLICT (board_id, author_key) DO UPDATE SET banned = true RETURNING 1',
             {'id': dto.board_id, 'author': dto.author}, channel='write')
+        return CountResponse(count=len(rows))
+
+
+@register_scenario('boards.set_readonly', dto=ReadonlyDTO, response=CountResponse)
+class SetMemberReadonly(BaseScenario):
+    """Только просмотр для участника (или снятие запрета). Действует при каждом следующем входе."""
+    async def execute(self, dto):
+        rows = await self._db.query(
+            'INSERT INTO board_members (board_id, author_key, readonly) VALUES (:id, :author, :readonly) '
+            'ON CONFLICT (board_id, author_key) DO UPDATE SET readonly = EXCLUDED.readonly RETURNING 1',
+            {'id': dto.board_id, 'author': dto.author, 'readonly': dto.readonly}, channel='write')
         return CountResponse(count=len(rows))
 
 

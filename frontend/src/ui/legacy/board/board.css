@@ -254,6 +254,12 @@
 .board-page .avatar.creator { box-shadow: 0 0 0 2px var(--amber); }
 .board-page .avatar.kickable { cursor: pointer; }
 .board-page .avatar.kickable:hover { box-shadow: 0 0 0 2px var(--danger); }
+/* Только просмотр: отметка на аватаре и недоступные инструменты. */
+.board-page .avatar.view-only { position: relative; }
+.board-page .avatar.view-only::before { content: ""; position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--bg); background: var(--amber) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111' stroke-width='3'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3C/svg%3E") center / 8px no-repeat; }
+.board-page .toolbar.view-only :is(.swatch, .swatch-picker, .size-preview, .size-range, .size-input, .opacity-icon, .opacity-value, .opacity-range) { opacity: .35; }
+.board-page .toolbar.view-only :is(.swatch, .size-range, .opacity-range):disabled, .board-page .toolbar.view-only .swatch-custom:disabled { cursor: not-allowed; }
+.board-page [role="menuitem"]:disabled { opacity: .45; cursor: not-allowed; }
 .board-page .dialog-section { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
 .board-page .code-value { font: 600 16px ui-monospace, "Cascadia Mono", Consolas, monospace !important; letter-spacing: .12em; }
 .board-page .chat-meter { font: 500 12px var(--sans); color: var(--muted); padding: 2px 8px; border-radius: 999px; background: var(--surface-2); font-variant-numeric: tabular-nums; }
@@ -299,6 +305,7 @@
 .board-page .tb-opacity .opacity-range { width: 96px; height: 32px; }
 .board-page .zoombar { bottom: calc(var(--toolbar-h, 56px) + 16px); right: 8px; }
 .board-page .board-title-box.offline .pill { display: inline-flex; }
+.board-page .board-title-box #readonly-pill:not([hidden]) { display: inline-flex; }
 }
 @media (prefers-reduced-motion: reduce) {
 .board-page * { animation: none !important; transition: none !important; }

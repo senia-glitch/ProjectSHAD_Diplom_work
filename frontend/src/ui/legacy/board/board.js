@@ -327,6 +327,8 @@ export function startBoard(opts) {
   chatIds: new Set(),
   unread: 0,
   importing: false,
+  readonly: false,          // создатель доски оставил только просмотр
+  toolBeforeView: null,     // инструмент до режима просмотра: вернётся, когда запрет снимут
   ready: false,
   dirty: true,
   committedDirty: true,
@@ -338,7 +340,7 @@ export function startBoard(opts) {
   const toolbar = $("toolbar");
   const toolButtons = new Map();
   const colorButtons = new Map();
-  let sizeRange, sizeInput, sizeDot, opacityRange, opacityValue;
+  let sizeRange, sizeInput, sizeDot, opacityRange, opacityValue, customColor;
 
   function buildToolbar() {
   const tools = el("div", { class: "tb-group" });
@@ -356,7 +358,7 @@ export function startBoard(opts) {
     colorButtons.set(c, b);
     colors.append(b);
   }
-  const custom = el("input", { type: "color", class: "swatch-custom", "aria-label": "Свой цвет", value: state.color });
+  const custom = customColor = el("input", { type: "color", class: "swatch-custom", "aria-label": "Свой цвет", value: state.color });
   custom.addEventListener("input", () => setColor(custom.value));
   colors.append(el("label", { class: "swatch swatch-picker", "data-tip": "Свой цвет", "data-tip-pos": "right" }, custom));
 
@@ -394,7 +396,7 @@ export function startBoard(opts) {
     ibtn({ icon: "image", tip: "Картинка: Ctrl+V — из буфера обмена, или выбрать файл", tipPos: "right", id: "image-btn",
       onclick: () => imagePicker.click() }),
     ibtn({ icon: "fit", tip: "Показать всё (F)", tipPos: "right", onclick: fitToContent }),
-    ibtn({ icon: "trash", tip: "Очистить доску", tipPos: "right", danger: true, onclick: askClear }));
+    ibtn({ icon: "trash", tip: "Очистить доску", tipPos: "right", danger: true, id: "clear-btn", onclick: askClear }));
   toolbar.append(tools, colors, widths, opacity, actions);
   syncToolbar();
   }
@@ -414,11 +416,50 @@ export function startBoard(opts) {
   opacityRange.setAttribute("aria-valuetext", state.opacity + "%");
   opacityValue.textContent = state.opacity + "%";
   toolbar.style.setProperty("--opacity", state.opacity / 100);
-  $("undo-btn").disabled = state.history.length === 0;
-  $("redo-btn").disabled = state.redo.length === 0;
+  // Режим просмотра: доступны только «Рука», масштаб и «Показать всё».
+  const ro = state.readonly;
+  toolbar.classList.toggle("view-only", ro);
+  for (const [id, b] of toolButtons) b.disabled = ro && id !== "hand";
+  for (const b of colorButtons.values()) b.disabled = ro;
+  for (const c of [customColor, sizeRange, sizeInput, opacityRange, $("image-btn"), $("clear-btn"), $("menu-import")]) c.disabled = ro;
+  $("undo-btn").disabled = ro || state.history.length === 0;
+  $("redo-btn").disabled = ro || state.redo.length === 0;
+  }
+
+  const VIEW_ONLY = "Создатель доски оставил вам только просмотр";
+  let viewOnlyToldAt = 0;
+  function viewOnly() {
+  if (!state.readonly) return false;
+  // Одно напоминание на серию попыток, а не стопка одинаковых.
+  if (Date.now() - viewOnlyToldAt > 3000) { viewOnlyToldAt = Date.now(); toast(VIEW_ONLY, "error"); }
+  return true;
+  }
+
+  /* Включение и снятие режима просмотра (решение создателя доски приходит с сервера). */
+  function applyReadonly(on) {
+  const was = state.readonly;
+  state.readonly = Boolean(on);
+  if (state.me) state.me.readonly = state.readonly;
+  if (state.readonly) {
+    closeTextEditor(false);
+    cancelMine();
+    clearSelection();
+    state.preview = null;
+    if (state.tool !== "hand") { state.toolBeforeView = state.tool; state.tool = "hand"; }
+  } else if (was && state.toolBeforeView) {
+    state.tool = state.toolBeforeView;
+    state.toolBeforeView = null;
+  }
+  $("readonly-pill").hidden = !state.readonly;
+  syncToolbar();
+  state.committedDirty = true;
+  invalidate();
+  if (was !== state.readonly) toast(state.readonly ? VIEW_ONLY + ": доску можно смотреть и масштабировать"
+    : "Создатель доски снова разрешил вам рисовать", state.readonly ? "" : "ok");
   }
 
   function setTool(t) {
+  if (t !== "hand" && viewOnly()) return;
   if (t !== state.tool) closeTextEditor(true);
   state.tool = t;
   store.set("tool", t);
@@ -427,6 +468,7 @@ export function startBoard(opts) {
   invalidate();
   }
   function setColor(c) {
+  if (viewOnly()) return;
   state.color = c.toLowerCase();
   store.set("color", state.color);
   if (state.tool === "select" && state.selection.size) styleSelection({ color: state.color });
@@ -449,13 +491,14 @@ export function startBoard(opts) {
   for (const [id, p] of state.peers) list.push({ id, ...p });
   const shown = list.slice(0, 6);
   box.replaceChildren(...shown.map((p) => {
-    const kickable = !p.self && isCreator();
-    const label = (p.self ? `${p.name} (вы) — изменить имя` : kickable ? `${p.name} — исключить` : p.name) +
-      (p.creator ? " · создатель доски" : "");
+    const kickable = !p.self && !p.creator && isCreator();
+    const label = (p.self ? `${p.name} (вы) — изменить имя` : kickable ? `${p.name} — права и исключение` : p.name) +
+      (p.creator ? " · создатель доски" : "") + (p.readonly ? " · только просмотр" : "");
     const clickable = p.self || kickable;
     const node = el(clickable ? "button" : "span", { class: "avatar" + (p.self ? " self" : "") + (p.creator ? " creator" : "") +
-      (kickable ? " kickable" : ""), "data-tip": label, "aria-label": label, type: clickable ? "button" : null,
-      onclick: p.self ? askName : kickable ? () => askKick(p.id, p.name) : null, text: initials(p.name) });
+      (kickable ? " kickable" : "") + (p.readonly ? " view-only" : ""), "data-tip": label, "aria-label": label,
+      type: clickable ? "button" : null,
+      onclick: p.self ? askName : kickable ? () => askPeer(p.id) : null, text: initials(p.name) });
     node.style.setProperty("--peer", p.color);
     return node;
   }), ...(list.length > shown.length ? [el("span", { class: "avatar more", text: "+" + (list.length - shown.length),
@@ -464,12 +507,22 @@ export function startBoard(opts) {
 
   function isCreator() { return Boolean(state.me && state.me.creator); }
 
-  function askKick(id, name) {
+  /* Окно участника у создателя доски: только просмотр (вкл./выкл.) или исключение. */
+  function askPeer(id) {
+  const p = state.peers.get(id);
+  if (!p) return;
   const dlg = $("kick-dialog");
-  $("kick-name").textContent = name;
+  $("kick-name").textContent = p.name;
+  $("readonly-hint").textContent = p.readonly
+    ? "Сейчас только смотрит: видит доску, двигает и масштабирует вид, но ничего не рисует и не меняет."
+    : "Сейчас может рисовать, вставлять картинки и менять любые объекты.";
+  $("readonly-toggle").textContent = p.readonly ? "Разрешить редактирование" : "Только просмотр";
   dlg.returnValue = "";
   dlg.showModal();
-  dlg.addEventListener("close", () => { if (dlg.returnValue === "kick") send({ t: "kick", id }); }, { once: true });
+  dlg.addEventListener("close", () => {
+    if (dlg.returnValue === "kick") send({ t: "kick", id });
+    else if (dlg.returnValue === "readonly" && state.peers.has(id)) send({ t: "readonly", id, on: !state.peers.get(id).readonly });
+  }, { once: true });
   }
 
   /* Индикаторы: участники N/15, заполненность доски, сохранение */
@@ -797,6 +850,7 @@ export function startBoard(opts) {
 
   /* Вставка: картинки ставятся по центру в точке at (экран) или в центре видимой части доски. */
   async function placeImages(files, at) {
+  if (viewOnly()) return;
   if (!state.ready) { toast("Нет связи: дождитесь подключения", "error"); return; }
   if (!host.uploadImage) return;
   const list = files.filter(Boolean).slice(0, 10);
@@ -863,6 +917,7 @@ export function startBoard(opts) {
   if (!onScreen()) return;
   const t = e.target;
   if (t instanceof Element && t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], dialog[open], .chat")) return;
+  if (state.readonly) { e.preventDefault(); viewOnly(); return; }
   const items = [...(e.clipboardData?.items || [])];
   const files = items.filter((it) => it.kind === "file" && it.type.startsWith("image/")).map((it) => it.getAsFile());
   e.preventDefault();
@@ -877,8 +932,8 @@ export function startBoard(opts) {
   stage.addEventListener("dragover", (e) => {
   if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
   e.preventDefault();
-  e.dataTransfer.dropEffect = "copy";
-  stage.classList.add("dropping");
+  e.dataTransfer.dropEffect = state.readonly ? "none" : "copy";
+  if (!state.readonly) stage.classList.add("dropping");
   });
   stage.addEventListener("dragleave", (e) => { if (e.target === stage || !stage.contains(e.relatedTarget)) stage.classList.remove("dropping"); });
   stage.addEventListener("drop", (e) => {
@@ -886,6 +941,7 @@ export function startBoard(opts) {
   const files = imageFiles(e.dataTransfer?.files);
   if (!files.length) return;
   e.preventDefault();
+  if (viewOnly()) return;
   placeImages(files, { x: e.clientX, y: e.clientY });
   });
 
@@ -959,6 +1015,7 @@ export function startBoard(opts) {
   }
 
   function online() {
+  if (viewOnly()) return false;
   if (state.ready) return true;
   toast("Нет связи: дождитесь подключения", "error");
   return false;
@@ -1098,6 +1155,7 @@ export function startBoard(opts) {
 
   /* Отмена: обратное действие; записи, чьих объектов уже нет (удалили другие), пропускаются. */
   function undo() {
+  if (viewOnly()) return;
   while (state.history.length) {
     const e = state.history.pop();
     if (e.k === "add") {
@@ -1122,6 +1180,7 @@ export function startBoard(opts) {
   }
 
   function redo() {
+  if (viewOnly()) return;
   while (state.redo.length) {
     const e = state.redo.pop();
     if (e.k === "add") {
@@ -1785,6 +1844,7 @@ export function startBoard(opts) {
   if (mod && (k === "y" || k === "н")) { e.preventDefault(); redo(); return; }
   if (mod && (k === "a" || k === "ф" || e.code === "KeyA")) {
     e.preventDefault();
+    if (viewOnly()) return;
     setTool("select");
     state.selection = new Set(state.strokes.map((s) => s.id));
     invalidate();
@@ -1895,7 +1955,7 @@ export function startBoard(opts) {
   }
   });
 
-  $("menu-import").addEventListener("click", () => { setMenu(false); $("import-file").click(); });
+  $("menu-import").addEventListener("click", () => { setMenu(false); if (!viewOnly()) $("import-file").click(); });
 
   $("import-file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -2070,6 +2130,7 @@ export function startBoard(opts) {
   });
 
   function askClear() {
+  if (viewOnly()) return;
   if (!state.strokes.length) { toast("Доска уже пуста"); return; }
   const dlg = $("clear-dialog");
   dlg.returnValue = "";
@@ -2237,7 +2298,8 @@ export function startBoard(opts) {
   if (!state.ready) return;   // до снимка доски события уже учтены в нём
   switch (msg.t) {
     case "join":
-      state.peers.set(msg.peer.id, { name: msg.peer.name, color: msg.peer.color, creator: msg.peer.creator, cursor: null });
+      state.peers.set(msg.peer.id, { name: msg.peer.name, color: msg.peer.color, creator: msg.peer.creator,
+        readonly: Boolean(msg.peer.readonly), cursor: null });
       renderPeers();
       toast(`${msg.peer.name} подключился`);
       break;
@@ -2287,6 +2349,17 @@ export function startBoard(opts) {
     case "order":
       applyOrder(msg.ids, msg.to === "front");
       break;
+    case "readonly": {
+      let name = "";
+      for (const id of msg.ids) {
+        if (state.me && id === state.me.id) applyReadonly(msg.on);
+        const p = state.peers.get(id);
+        if (p) { p.readonly = msg.on; name = p.name; }
+      }
+      if (isCreator() && name) toast(msg.on ? `«${name}» теперь только смотрит` : `«${name}» снова может рисовать`, "ok");
+      renderPeers();
+      break;
+    }
     case "reject":
       state.pending.delete(msg.id);
       removeStroke(msg.id);
@@ -2362,10 +2435,11 @@ export function startBoard(opts) {
 
   state.peers.clear();
   $("cursors").replaceChildren();
-  for (const p of msg.peers) state.peers.set(p.id, { name: p.name, color: p.color, creator: p.creator, cursor: null });
+  for (const p of msg.peers) state.peers.set(p.id, { name: p.name, color: p.color, creator: p.creator,
+    readonly: Boolean(p.readonly), cursor: null });
   state.committedDirty = true;
   renderPeers();
-  syncToolbar();
+  applyReadonly(msg.you.readonly);   // запрет мог измениться, пока связи не было
   setStatus("В сети", "green");
   renderMeters();
   renderSaved();

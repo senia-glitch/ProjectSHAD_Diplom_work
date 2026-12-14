@@ -6,6 +6,8 @@
         <div class="board-title-box">
           <h1 id="board-title" class="board-title">Доска</h1>
           <span id="status" class="pill pill-gray" role="status" aria-live="polite">Подключение…</span>
+          <span id="readonly-pill" class="pill pill-amber" data-tip="Создатель доски оставил вам только просмотр"
+                data-tip-pos="bottom" hidden>Только просмотр</span>
           <span id="saved-state" class="saved-state" data-tip-pos="bottom" hidden></span>
         </div>
         <div id="board-meter" class="meter" role="img" hidden>
@@ -109,12 +111,18 @@
 
       <dialog id="kick-dialog" class="dialog" aria-labelledby="kick-dialog-title">
         <form method="dialog">
-          <h2 id="kick-dialog-title">Исключить «<span id="kick-name"></span>»?</h2>
-          <p class="muted">Участник будет отключён и не сможет войти снова. Код доски сменится, новый код увидите только вы.
-            Остальные участники останутся на доске.</p>
+          <h2 id="kick-dialog-title">Участник «<span id="kick-name"></span>»</h2>
+          <div class="dialog-section">
+            <p id="readonly-hint" class="muted"></p>
+            <div class="row"><button id="readonly-toggle" class="btn" value="readonly">Только просмотр</button></div>
+          </div>
+          <div class="dialog-section">
+            <p class="muted">Исключённый участник будет отключён и не сможет войти снова. Код доски сменится,
+              новый код увидите только вы. Остальные участники останутся на доске.</p>
+            <div class="row"><button class="btn danger" value="kick">Исключить</button></div>
+          </div>
           <div class="row">
-            <button class="btn danger" value="kick">Исключить</button>
-            <button class="btn ghost" value="cancel" autofocus>Отмена</button>
+            <button class="btn ghost" value="cancel" autofocus>Закрыть</button>
           </div>
         </form>
       </dialog>

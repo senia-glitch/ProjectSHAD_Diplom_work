@@ -50,11 +50,14 @@ class Peer:
     creator: bool = False
     # Пользователь платформы: только на сервере (панель чата доски), участникам не отправляется.
     user_id: int = 0
+    # Только просмотр (решение создателя доски): любые правки доски отклоняются.
+    readonly: bool = False
     id: str = field(default_factory=lambda: secrets.token_hex(4))
     closed: bool = False
 
     def public(self):
-        return {'id': self.id, 'name': self.name, 'color': self.color, 'creator': self.creator}
+        return {'id': self.id, 'name': self.name, 'color': self.color, 'creator': self.creator,
+                'readonly': self.readonly}
 
     def send(self, message: dict | str):
         if self.closed:
