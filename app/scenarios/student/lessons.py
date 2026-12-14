@@ -467,10 +467,14 @@ class StudentCreateLessonScenario(BaseScenario):
             confirmed = bool(config.get("auto_confirm_bookings", True))
             initial_status = "SCHEDULED" if confirmed else "PENDING"
 
-            # Ссылки по умолчанию — из своей конфигурации с этим репетитором.
+            # Ссылки по умолчанию — из своей конфигурации с этим репетитором; если в ней
+            # ссылок нет (ученик связан до того, как репетитор их задал), — из общих
+            # настроек репетитора, как у уроков, которые создаёт он сам.
             lesson_links = dto.lesson_links
             if lesson_links is None:
                 lesson_links = parse_row("configurations", config).get("default_links")
+                if not lesson_links and ts:
+                    lesson_links = parse_row("tutor_settings", ts).get("default_links")
 
             lesson_data = build_lesson_create_data(
                 tutor_id, start_time, end_time, token.user_id,
