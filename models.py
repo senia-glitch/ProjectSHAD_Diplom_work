@@ -333,6 +333,9 @@ class BoardStroke(SQLModel, table=True):
     points: str = Field(sa_column=sa.Column(sa.Text, nullable=False))
     # Картинка (tool = image): ключ файла в board_images; pts — углы [x0, y0, x1, y1].
     image: Optional[str] = Field(default=None, sa_column=sa.Column(sa.String(40), nullable=True))
+    # Непрозрачность объекта, % (5–100); надпись (tool = text) вписана в рамку pts.
+    opacity: int = Field(default=100, sa_column=sa.Column(sa.SmallInteger, nullable=False, server_default="100"))
+    text: Optional[str] = Field(default=None, sa_column=sa.Column(sa.Text, nullable=True))
     created_at: Optional[datetime] = Field(default=None, sa_column=sa.Column(
         sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")))
 

@@ -11,6 +11,7 @@ N минут (интервал задаёт владелец в админ-па�
 import asyncio
 import json
 import logging
+import math
 import secrets
 import time
 from collections import deque
@@ -20,8 +21,8 @@ from datetime import datetime, timezone
 from core import run
 from fastapi import WebSocket
 
-from app.scenarios.boards.boards import (BoardIdDTO, SaveBoardDTO, StoredChat, StoredStroke, StrokeData, TouchDTO,
-                                  author_tag)
+from app.scenarios.boards.boards import (COORD_LIMIT, BoardIdDTO, SaveBoardDTO, StoredChat, StoredStroke, StrokeData,
+                                         StyleItem, TouchDTO, author_tag)
 
 log = logging.getLogger('app.hub')
 
@@ -77,12 +78,23 @@ class StrokeRec:
     pts_json: str
     values: int
     image: str | None = None
+    opacity: int = 100
+    text: str | None = None
 
     def wire(self) -> str:
         # Поля проверены схемой (ключи, цвет, инструмент), pts — уже готовый JSON.
-        image = f',"image":"{self.image}"' if self.image else ''
+        extra = f',"image":"{self.image}"' if self.image else ''
+        if self.opacity != 100:
+            extra += f',"opacity":{self.opacity}'
+        if self.text is not None:
+            extra += ',"text":' + json.dumps(self.text, ensure_ascii=False)
         return (f'{{"id":"{self.key}","tool":"{self.tool}","color":"{self.color}","width":{self.width},'
-                f'"by":"{self.tag}","pts":{self.pts_json}{image}}}')
+                f'"by":"{self.tag}","pts":{self.pts_json}{extra}}}')
+
+
+def round_coord(value: float) -> float:
+    """Округление до 0,1 так же, как на клиенте (Math.floor(v * 10 + 0.5) / 10): у всех одни координаты."""
+    return math.floor(value * 10 + 0.5) / 10
 
 
 @dataclass(slots=True)
@@ -167,7 +179,7 @@ class Room:
     def make_stroke(self, data: StrokeData, key: str, author: str) -> StrokeRec:
         return StrokeRec(key=key, author=author, tag=author_tag(author), tool=data.tool, color=data.color,
                          width=data.width, pts_json=json.dumps(data.pts, separators=(',', ':')),
-                         values=len(data.pts), image=data.image)
+                         values=len(data.pts), image=data.image, opacity=data.opacity, text=data.text)
 
     def check_capacity(self, strokes: int, values: int, max_strokes: int, max_values: int):
         if len(self.strokes) + strokes > max_strokes or self.values + values > max_values:
@@ -186,6 +198,72 @@ class Room:
         self.values -= rec.values
         self.touch()
         return True
+
+    # ------------------------------------------------ правки выделенных объектов (любой участник)
+
+    def transform(self, keys: list[str], sx: float, sy: float, tx: float, ty: float) -> list[str]:
+        """Перемещение/масштаб объектов. Всё или ничего: объект за пределами доски отменяет правку."""
+        updates = []
+        for key in dict.fromkeys(keys):
+            rec = self.strokes.get(key)
+            if rec is None:
+                continue
+            pts = json.loads(rec.pts_json)
+            moved = [round_coord(v * sx + tx) if i % 2 == 0 else round_coord(v * sy + ty) for i, v in enumerate(pts)]
+            if any(abs(v) > COORD_LIMIT for v in moved):
+                raise LimitError('Объекты вышли за пределы доски')
+            updates.append((rec, json.dumps(moved, separators=(',', ':'))))
+        for rec, pts_json in updates:
+            rec.pts_json = pts_json
+        if updates:
+            self.touch()
+        return [rec.key for rec, _ in updates]
+
+    def restyle(self, items: list[StyleItem]) -> list[dict]:
+        """Прозрачность, цвет, толщина; у надписи — текст и рамка. Возвращает применённое для рассылки."""
+        applied = []
+        for item in items:
+            rec = self.strokes.get(item.id)
+            if rec is None:
+                continue
+            done = {'id': rec.key}
+            if item.opacity is not None and rec.tool != 'eraser':
+                rec.opacity = done['opacity'] = item.opacity
+            if item.color is not None and rec.tool not in ('eraser', 'image'):
+                rec.color = done['color'] = item.color
+            if item.width is not None and rec.tool not in ('image', 'text'):
+                rec.width = done['width'] = item.width
+            if item.text is not None and rec.tool == 'text':
+                rec.text = done['text'] = item.text
+                rec.pts_json = json.dumps(item.pts, separators=(',', ':'))
+                done['pts'] = item.pts
+            if len(done) > 1:
+                applied.append(done)
+        if applied:
+            self.touch()
+        return applied
+
+    def delete(self, keys: list[str]) -> list[str]:
+        removed = []
+        for key in dict.fromkeys(keys):
+            rec = self.strokes.pop(key, None)
+            if rec is not None:
+                self.values -= rec.values
+                removed.append(key)
+        if removed:
+            self.touch()
+        return removed
+
+    def reorder(self, keys: list[str], front: bool) -> list[str]:
+        """Перенос на передний/задний план; порядок выбранных между собой сохраняется."""
+        chosen = set(keys)
+        moved = {k: r for k, r in self.strokes.items() if k in chosen}
+        if not moved:
+            return []
+        rest = {k: r for k, r in self.strokes.items() if k not in chosen}
+        self.strokes = {**rest, **moved} if front else {**moved, **rest}
+        self.touch()
+        return list(moved)
 
     def clear(self):
         self.strokes.clear()
@@ -213,7 +291,8 @@ class Room:
         return SaveBoardDTO.model_construct(
             board_id=self.board_id,
             strokes=[StoredStroke.model_construct(key=r.key, author=r.author, tool=r.tool, color=r.color,
-                                                  width=r.width, pts_json=r.pts_json, image=r.image)
+                                                  width=r.width, pts_json=r.pts_json, image=r.image,
+                                                  opacity=r.opacity, text=r.text)
                      for r in self.strokes.values()],
             chat=[StoredChat.model_construct(author=m.author, name=m.name, color=m.color, text=m.text, at=m.at)
                   for m in self.chat])
@@ -260,7 +339,8 @@ class Hub:
                 for s in snap.strokes:
                     room.strokes[s.key] = StrokeRec(
                         key=s.key, author=s.author, tag=author_tag(s.author), tool=s.tool, color=s.color,
-                        width=s.width, pts_json=s.pts_json, values=s.pts_json.count(',') + 1, image=s.image)
+                        width=s.width, pts_json=s.pts_json, values=s.pts_json.count(',') + 1, image=s.image,
+                        opacity=s.opacity, text=s.text)
                     room.values += room.strokes[s.key].values
                 for m in snap.chat[-self.chat_keep:]:
                     room.chat_seq += 1

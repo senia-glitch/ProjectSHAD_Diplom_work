@@ -64,6 +64,12 @@ const ICONS = {
   upload: _svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/>'),
   file: _svg('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'),
   image: _svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>'),
+  select: _svg('<path d="M5 3l14 7.5-6.2 1.7L10 18.5z"/><path d="M3 21h4M10 21h4M17 21h4" stroke-dasharray="0"/>'),
+  text: _svg('<path d="M5 7V5h14v2"/><path d="M12 5v14"/><path d="M9 19h6"/>'),
+  opacity: _svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" opacity=".45"/>'),
+  front: _svg('<rect x="9" y="9" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M15 5V4.5A1.5 1.5 0 0 0 13.5 3h-9A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H5"/>'),
+  back: _svg('<rect x="3" y="3" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".3"/><path d="M18 9h1.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 9 19.5V18"/>'),
+  copy: _svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>'),
 };
 
 const icon = (name) => el("span", { class: "icon", "data-icon": name, html: ICONS[name] });
@@ -269,13 +275,22 @@ export function startBoard(opts) {
   const sizeToSlider = (w) => Math.round(Math.log(w / SIZE_MIN) / Math.log(SIZE_MAX / SIZE_MIN) * SLIDER_STEPS);
   const sliderToSize = (v) => clampSize(SIZE_MIN * (SIZE_MAX / SIZE_MIN) ** (v / SLIDER_STEPS));
   const TOOLS = [
+  { id: "select", icon: "select", tip: "Выделение (V): рамкой или щелчком; перемещение и размер", key: "v" },
   { id: "pen", icon: "pen", tip: "Карандаш (P)", key: "p" },
   { id: "line", icon: "line", tip: "Линия (L)", key: "l" },
   { id: "rect", icon: "rect", tip: "Прямоугольник (R)", key: "r" },
   { id: "ellipse", icon: "ellipse", tip: "Эллипс (O)", key: "o" },
+  { id: "text", icon: "text", tip: "Текст (T): щелчок по доске; двойной щелчок — правка надписи", key: "t" },
   { id: "eraser", icon: "eraser", tip: "Ластик (E)", key: "e" },
   { id: "hand", icon: "hand", tip: "Перемещение (H, пробел)", key: "h" },
   ];
+  const OPACITY_MIN = 10;             // ползунок «Непрозрачность», % (сервер допускает от 5)
+  const clampOpacity = (v) => Math.min(100, Math.max(OPACITY_MIN, Math.round(Number(v) / 5) * 5 || 100));
+  const TEXT_LINE = 1.25;            // межстрочный интервал надписи
+  const TEXT_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  const textFont = (size) => `500 ${size}px ${TEXT_FONT}`;
+  const textSize = () => Math.min(400, Math.max(10, state.width * 4));   // размер надписи от ползунка размера
+  const OPS_CHUNK = 2000;            // объектов в одном сообщении правки (как OPS_MAX_IDS на сервере)
   const MAX_PEN_VALUES = 3998;       // сервер принимает до 8000 чисел; длинный штрих делится на части
   const CURSOR_MS = 100;             // курсор не чаще 10 раз в секунду; сервер рассылает пачками
 
@@ -290,6 +305,11 @@ export function startBoard(opts) {
   tool: store.get("tool", "pen"),
   color: store.get("color", COLORS[0]),
   width: clampSize(store.get("width", 4)),
+  opacity: clampOpacity(store.get("opacity", 100)),
+  selection: new Set(),        // выделенные объекты (инструмент «Выделение»)
+  preview: null,               // правка выделения до подтверждения сервера: {ids, sx, sy, tx, ty, waiting}
+  band: null,                  // рамка выделения в мировых координатах
+  editing: null,               // надпись, которая сейчас правится (на холсте не рисуется)
   view: { x: 0, y: 0, scale: 1 },
   dpr: 1,
   strokes: [],                 // подтверждённые и собственные отправленные, в порядке сервера
@@ -318,7 +338,7 @@ export function startBoard(opts) {
   const toolbar = $("toolbar");
   const toolButtons = new Map();
   const colorButtons = new Map();
-  let sizeRange, sizeInput, sizeDot;
+  let sizeRange, sizeInput, sizeDot, opacityRange, opacityValue;
 
   function buildToolbar() {
   const tools = el("div", { class: "tb-group" });
@@ -344,11 +364,13 @@ export function startBoard(opts) {
   sizeRange = el("input", { type: "range", class: "size-range", min: 0, max: SLIDER_STEPS, step: 1,
     "aria-label": "Размер инструмента" });
   sizeRange.addEventListener("input", () => setWidth(sliderToSize(sizeRange.value)));
+  sizeRange.addEventListener("change", () => styleSelection({ width: state.width }));
   sizeInput = el("input", { type: "number", class: "size-input", min: SIZE_MIN, max: SIZE_MAX, step: 1,
     inputmode: "numeric", "aria-label": `Размер инструмента, от ${SIZE_MIN} до ${SIZE_MAX}` });
   const applyInput = () => {
     if (sizeInput.value.trim() === "") { syncToolbar(); return; }
     setWidth(clampSize(sizeInput.value));
+    styleSelection({ width: state.width });
   };
   sizeInput.addEventListener("change", applyInput);
   sizeInput.addEventListener("keydown", (e) => {
@@ -358,6 +380,14 @@ export function startBoard(opts) {
   const widths = el("div", { class: "tb-group tb-size", role: "group", "aria-label": "Размер" },
     el("span", { class: "size-preview", "data-tip": "Размер: [ и ] на клавиатуре", "data-tip-pos": "right" }, sizeDot),
     sizeRange, sizeInput);
+  opacityRange = el("input", { type: "range", class: "opacity-range", min: OPACITY_MIN, max: 100, step: 5,
+    "aria-label": "Непрозрачность, %" });
+  opacityRange.addEventListener("input", () => setOpacity(opacityRange.value));
+  opacityRange.addEventListener("change", () => styleSelection({ opacity: state.opacity }));
+  opacityValue = el("span", { class: "opacity-value" });
+  const opacity = el("div", { class: "tb-group tb-opacity", role: "group", "aria-label": "Прозрачность" },
+    el("span", { class: "opacity-icon", "data-tip": "Непрозрачность новых и выделенных объектов", "data-tip-pos": "right" },
+      icon("opacity")), opacityValue, opacityRange);
   const actions = el("div", { class: "tb-group" },
     ibtn({ icon: "undo", tip: "Отменить (Ctrl+Z)", tipPos: "right", id: "undo-btn", onclick: undo }),
     ibtn({ icon: "redo", tip: "Повторить (Ctrl+Shift+Z)", tipPos: "right", id: "redo-btn", onclick: redo }),
@@ -365,7 +395,7 @@ export function startBoard(opts) {
       onclick: () => imagePicker.click() }),
     ibtn({ icon: "fit", tip: "Показать всё (F)", tipPos: "right", onclick: fitToContent }),
     ibtn({ icon: "trash", tip: "Очистить доску", tipPos: "right", danger: true, onclick: askClear }));
-  toolbar.append(tools, colors, widths, actions);
+  toolbar.append(tools, colors, widths, opacity, actions);
   syncToolbar();
   }
 
@@ -380,12 +410,30 @@ export function startBoard(opts) {
   sizeDot.classList.toggle("eraser", state.tool === "eraser");
   toolbar.style.setProperty("--current", state.color);
   stage.dataset.tool = state.tool;
-  $("undo-btn").disabled = !state.history.some((id) => state.index.has(id));
+  opacityRange.value = state.opacity;
+  opacityRange.setAttribute("aria-valuetext", state.opacity + "%");
+  opacityValue.textContent = state.opacity + "%";
+  toolbar.style.setProperty("--opacity", state.opacity / 100);
+  $("undo-btn").disabled = state.history.length === 0;
   $("redo-btn").disabled = state.redo.length === 0;
   }
 
-  function setTool(t) { state.tool = t; store.set("tool", t); syncToolbar(); }
-  function setColor(c) { state.color = c.toLowerCase(); store.set("color", state.color); if (state.tool === "eraser" || state.tool === "hand") state.tool = "pen"; syncToolbar(); }
+  function setTool(t) {
+  if (t !== state.tool) closeTextEditor(true);
+  state.tool = t;
+  store.set("tool", t);
+  if (t !== "select") clearSelection();
+  syncToolbar();
+  invalidate();
+  }
+  function setColor(c) {
+  state.color = c.toLowerCase();
+  store.set("color", state.color);
+  if (state.tool === "select" && state.selection.size) styleSelection({ color: state.color });
+  else if (state.tool === "eraser" || state.tool === "hand" || state.tool === "select") state.tool = "pen";
+  syncToolbar();
+  }
+  function setOpacity(v) { state.opacity = clampOpacity(v); store.set("opacity", state.opacity); syncToolbar(); }
   function setWidth(w) { state.width = clampSize(w); store.set("width", state.width); syncToolbar(); }
 
   /* Участники в шапке */
@@ -500,6 +548,7 @@ export function startBoard(opts) {
   /* ------------------------------------------------------------ отрисовка */
 
   function resize() {
+  stage.style.setProperty("--toolbar-h", toolbar.offsetHeight + "px");
   const rect = stage.getBoundingClientRect();
   state.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   for (const c of [canvas, committed]) {
@@ -517,11 +566,20 @@ export function startBoard(opts) {
   c.setTransform(state.dpr * scale, 0, 0, state.dpr * scale, state.dpr * x, state.dpr * y);
   }
 
+  /* Точки объекта с учётом правки, которая ждёт подтверждения (перетаскивание, масштаб). */
+  function ptsOf(s) {
+  const v = state.preview;
+  if (!v || !v.ids.has(s.id)) return s.pts;
+  return s.pts.map((x, i) => (i % 2 ? x * v.sy + v.ty : x * v.sx + v.tx));
+  }
+
   function drawStroke(c, s) {
-  const p = s.pts;
-  if (!p || p.length < 2) return;
-  if (s.tool === "image") { drawPicture(c, s); return; }
+  if (!s.pts || s.pts.length < 2 || s.id === state.editing) return;
+  const p = ptsOf(s);
+  if (s.tool === "image") { drawPicture(c, s, p); return; }
+  if (s.tool === "text") { drawText(c, s, p); return; }
   c.save();
+  if (s.tool !== "eraser") c.globalAlpha = (s.opacity || 100) / 100;
   c.globalCompositeOperation = s.tool === "eraser" ? "destination-out" : "source-over";
   c.strokeStyle = c.fillStyle = s.tool === "eraser" ? "#000" : s.color;
   c.lineWidth = s.width;
@@ -580,6 +638,8 @@ export function startBoard(opts) {
   ctx.drawImage(committed, 0, 0);
   applyView(ctx);
   if (state.mine) drawStroke(ctx, state.mine);
+  drawOverlay();
+  placeEditor();
   updateGrid();
   placeCursors();
   }
@@ -620,12 +680,13 @@ export function startBoard(opts) {
   return rec;
   }
 
-  function drawPicture(c, s) {
-  const [x0, y0, x1, y1] = s.pts;
+  function drawPicture(c, s, pts = s.pts) {
+  const [x0, y0, x1, y1] = pts;
   const w = x1 - x0, h = y1 - y0;
   const rec = picture(s.image);
   c.save();
   c.globalCompositeOperation = "source-over";
+  c.globalAlpha = (s.opacity || 100) / 100;
   if (rec.status === "ready") {
     c.imageSmoothingEnabled = true;
     c.imageSmoothingQuality = "high";
@@ -641,6 +702,46 @@ export function startBoard(opts) {
     c.strokeRect(x0, y0, w, h);
   }
   c.restore();
+  }
+
+  /* Надпись вписывается в свою рамку: высота задаёт размер шрифта, ширина — растяжение по горизонтали.
+     Поэтому надпись выглядит одинаково у всех участников, даже если шрифты на устройствах разные. */
+  const measureCtx = document.createElement("canvas").getContext("2d");
+  function textWidth(lines, size) {
+  measureCtx.font = textFont(size);
+  return Math.max(1, ...lines.map((l) => measureCtx.measureText(l).width));
+  }
+
+  function drawText(c, s, pts = s.pts) {
+  const [x0, y0, x1, y1] = pts;
+  const lines = String(s.text || "").split("\n");
+  const size = (y1 - y0) / (lines.length * TEXT_LINE);
+  if (!(size > 0)) return;
+  const kx = (x1 - x0) / textWidth(lines, size);
+  c.save();
+  c.globalCompositeOperation = "source-over";
+  c.globalAlpha = (s.opacity || 100) / 100;
+  c.translate(x0, y0);
+  c.scale(kx, 1);
+  c.font = textFont(size);
+  c.textBaseline = "middle";
+  c.fillStyle = s.color;
+  lines.forEach((line, i) => c.fillText(line, 0, (i + 0.5) * size * TEXT_LINE));
+  c.restore();
+  }
+
+  /* Рамка надписи под шрифт size: kx — растяжение, которое уже было у надписи. */
+  function textBox(text, size, x, y, kx = 1) {
+  const lines = text.split("\n");
+  const w = Math.max(size * 0.3, textWidth(lines, size) * kx), h = lines.length * size * TEXT_LINE;
+  return [round1(x), round1(y), round1(x + w) + (w < 0.1 ? 0.1 : 0), round1(y + h)];
+  }
+
+  // Та же чистка надписи, что на сервере (clean_board_text).
+  function cleanText(value) {
+  return String(value || "").replace(/\r\n?/g, "\n").replace(/\t/g, "    ")
+    .split("\n").map((l) => l.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/g, "").replace(/\s+$/, ""))
+    .join("\n").replace(/^\n+|\n+$/g, "");
   }
 
   async function decodeImage(blob) {
@@ -733,7 +834,7 @@ export function startBoard(opts) {
       const c = toWorld(anchor.x + i * 24, anchor.y + i * 24);
       const x0 = round1(c.x - w / 2), y0 = round1(c.y - h / 2);
       state.redo = [];
-      commitMine({ id: randomKey(), tool: "image", color: "#000000", width: 1,
+      commitMine({ id: randomKey(), tool: "image", color: "#000000", width: 1, opacity: state.opacity,
         pts: [x0, y0, round1(x0 + Math.max(1, w)), round1(y0 + Math.max(1, h))], image: stored.key });
       placed += 1;
     }
@@ -825,38 +926,400 @@ export function startBoard(opts) {
   state.pending.clear();
   state.history = [];
   state.redo = [];
+  clearSelection();
   state.committedDirty = true;
   invalidate();
   syncToolbar();
   scheduleMeters();
   }
 
-  function commitMine(s) {
+  function commitMine(s, record = true) {
   addStroke(s);
   state.pending.set(s.id, s);
-  state.history.push(s.id);
-  if (state.history.length > 500) state.history.shift();
   send({ t: "stroke", stroke: s });
+  if (record) pushHistory({ k: "add", ids: [s.id] });
   }
 
+  /* ------------------------------------------------------------ правки объектов и история
+
+     Перемещение, масштаб, вид и порядок применяются по подтверждению сервера — у всех участников
+     в одном порядке. Пока подтверждения нет, перетаскиваемое показывается через state.preview.
+     История — свои действия: add (нарисовал/вставил), transform, style, delete. */
+
+  const roundCoord = (v) => Math.floor(v * 10 + 0.5) / 10;   // как round_coord на сервере
+  const chunks = (list) => { const out = []; for (let i = 0; i < list.length; i += OPS_CHUNK) out.push(list.slice(i, i + OPS_CHUNK)); return out; };
+  const existing = (ids) => ids.filter((id) => state.index.has(id));
+  const copyStroke = (s) => ({ ...strokePayload(s), pts: [...s.pts] });
+
+  function pushHistory(entry) {
+  state.history.push(entry);
+  if (state.history.length > 500) state.history.shift();
+  state.redo = [];
+  syncToolbar();
+  }
+
+  function online() {
+  if (state.ready) return true;
+  toast("Нет связи: дождитесь подключения", "error");
+  return false;
+  }
+
+  let previewTimer = null;
+  function sendTransform(ids, m, preview = false) {
+  ids = existing(ids);
+  if (!ids.length || !online()) { state.preview = null; return false; }
+  const op = randomKey(10);
+  const parts = chunks(ids);
+  if (preview) {
+    state.preview = { ids: new Set(ids), ...m, waiting: new Set(parts.map((_, i) => op + i)) };
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => { state.preview = null; state.committedDirty = true; invalidate(); }, 5000);
+  }
+  parts.forEach((part, i) => send({ t: "transform", ids: part, sx: m.sx, sy: m.sy, tx: m.tx, ty: m.ty, op: op + i }));
+  return true;
+  }
+
+  function applyTransform(msg) {
+  for (const id of msg.ids) {
+    const s = state.index.get(id);
+    if (s) s.pts = s.pts.map((v, i) => roundCoord(i % 2 ? v * msg.sy + msg.ty : v * msg.sx + msg.tx));
+  }
+  const v = state.preview;
+  if (v && state.me && msg.from === state.me.id && v.waiting.delete(msg.op) && !v.waiting.size) state.preview = null;
+  state.committedDirty = true;
+  invalidate();
+  markChanged();
+  }
+
+  const inverse = (m) => ({ sx: 1 / m.sx, sy: 1 / m.sy, tx: -m.tx / m.sx, ty: -m.ty / m.sy });
+
+  function transformObjects(ids, m, preview = false) {
+  if (sendTransform(ids, m, preview)) pushHistory({ k: "transform", ids: [...ids], m });
+  }
+
+  const STYLE_FIELDS = ["opacity", "color", "width", "text", "pts"];
+  function sendStyle(items) {
+  items = items.filter((it) => state.index.has(it.id));
+  if (!items.length || !online()) return false;
+  for (const part of chunks(items)) send({ t: "style", items: part });
+  return true;
+  }
+
+  function applyStyle(items) {
+  for (const it of items) {
+    const s = state.index.get(it.id);
+    if (!s) continue;
+    for (const f of STYLE_FIELDS) if (it[f] !== undefined) s[f] = Array.isArray(it[f]) ? [...it[f]] : it[f];
+  }
+  state.committedDirty = true;
+  invalidate();
+  markChanged();
+  }
+
+  /* Новый вид объектов (after — список {id, поля}); в историю — прежние значения тех же полей. */
+  function restyle(after) {
+  const before = after.map((it) => {
+    const s = state.index.get(it.id), old = { id: it.id };
+    for (const f of Object.keys(it)) if (f !== "id" && s) old[f] = Array.isArray(s[f]) ? [...s[f]] : s[f] ?? (f === "opacity" ? 100 : s[f]);
+    return old;
+  });
+  if (sendStyle(after)) pushHistory({ k: "style", before, after });
+  }
+
+  /* Ползунки и цвета при выделении меняют выделенные объекты. */
+  function styleSelection(change) {
+  if (state.tool !== "select" || !state.selection.size) return;
+  const items = [];
+  for (const id of state.selection) {
+    const s = state.index.get(id);
+    if (!s || s.tool === "eraser") continue;
+    const it = { id };
+    if (change.opacity !== undefined && (s.opacity || 100) !== change.opacity) it.opacity = change.opacity;
+    if (change.color !== undefined && s.tool !== "image" && s.color !== change.color) it.color = change.color;
+    if (change.width !== undefined && s.tool !== "image" && s.tool !== "text" && s.width !== change.width) it.width = change.width;
+    if (Object.keys(it).length > 1) items.push(it);
+  }
+  if (items.length) restyle(items);
+  }
+
+  function removeMany(ids) {
+  const gone = new Set(ids.filter((id) => state.index.has(id)));
+  if (!gone.size) return;
+  state.strokes = state.strokes.filter((s) => !gone.has(s.id));
+  for (const id of gone) { state.index.delete(id); state.pending.delete(id); state.selection.delete(id); }
+  state.committedDirty = true;
+  invalidate();
+  scheduleMeters();
+  }
+
+  function deleteObjects(ids, record = true) {
+  const strokes = existing(ids).map((id) => copyStroke(state.index.get(id)));
+  if (!strokes.length || !online()) return;
+  removeMany(strokes.map((s) => s.id));
+  for (const part of chunks(strokes.map((s) => s.id))) send({ t: "delete", ids: part });
+  if (record) pushHistory({ k: "delete", strokes });
+  syncToolbar();
+  }
+
+  function readd(strokes) {
+  for (const s of strokes) if (!state.index.has(s.id)) commitMine({ ...s, pts: [...s.pts] }, false);
+  }
+
+  function applyOrder(ids, front) {
+  const chosen = new Set(ids);
+  const moved = state.strokes.filter((s) => chosen.has(s.id));
+  const rest = state.strokes.filter((s) => !chosen.has(s.id));
+  state.strokes = front ? rest.concat(moved) : moved.concat(rest);
+  state.committedDirty = true;
+  invalidate();
+  markChanged();
+  }
+
+  function orderSelection(to) {
+  const ids = existing([...state.selection]);
+  if (!ids.length || !online()) return;
+  for (const part of chunks(ids)) send({ t: "order", ids: part, to });
+  }
+
+  function duplicateSelection() {
+  const src = state.strokes.filter((s) => state.selection.has(s.id));
+  if (!src.length || !online()) return;
+  const off = round1(24 / state.view.scale);
+  const ids = [];
+  for (const s of src) {
+    const copy = { ...copyStroke(s), id: randomKey(), pts: s.pts.map((v) => round1(v + off)) };
+    commitMine(copy, false);
+    ids.push(copy.id);
+  }
+  pushHistory({ k: "add", ids });
+  state.selection = new Set(ids);
+  invalidate();
+  }
+
+  /* Отмена: обратное действие; записи, чьих объектов уже нет (удалили другие), пропускаются. */
   function undo() {
   while (state.history.length) {
-    const id = state.history.pop();
-    const s = removeStroke(id);
-    if (!s) continue;
-    state.pending.delete(id);
-    state.redo.push(s);
-    send({ t: "remove", id });
+    const e = state.history.pop();
+    if (e.k === "add") {
+      const ids = existing(e.ids);
+      if (!ids.length) continue;
+      e.strokes = ids.map((id) => copyStroke(state.index.get(id)));
+      removeMany(ids);
+      for (const id of ids) send({ t: "remove", id });
+    } else if (e.k === "transform") {
+      if (!sendTransform(e.ids, inverse(e.m))) continue;
+    } else if (e.k === "style") {
+      if (!sendStyle(e.before)) continue;
+    } else if (e.k === "delete") {
+      const back = e.strokes.filter((s) => !state.index.has(s.id));
+      if (!back.length) continue;
+      readd(back);
+    }
+    state.redo.push(e);
     break;
   }
   syncToolbar();
   }
 
   function redo() {
-  const s = state.redo.pop();
-  if (!s) return;
-  commitMine({ ...s, id: randomKey() });
+  while (state.redo.length) {
+    const e = state.redo.pop();
+    if (e.k === "add") {
+      if (!e.strokes || !e.strokes.length) continue;
+      readd(e.strokes);
+    } else if (e.k === "transform") {
+      if (!sendTransform(e.ids, e.m)) continue;
+    } else if (e.k === "style") {
+      if (!sendStyle(e.after)) continue;
+    } else if (e.k === "delete") {
+      const ids = existing(e.strokes.map((s) => s.id));
+      if (!ids.length) continue;
+      deleteObjects(ids, false);
+    }
+    state.history.push(e);
+    break;
+  }
   syncToolbar();
+  }
+
+  /* ------------------------------------------------------------ выделение */
+
+  const PAD_TOOLS = new Set(["pen", "eraser", "line", "rect", "ellipse"]);
+  function strokeBox(s, pts = ptsOf(s)) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (let i = 0; i < pts.length; i += 2) {
+    minX = Math.min(minX, pts[i]); maxX = Math.max(maxX, pts[i]);
+    minY = Math.min(minY, pts[i + 1]); maxY = Math.max(maxY, pts[i + 1]);
+  }
+  const pad = PAD_TOOLS.has(s.tool) ? s.width / 2 : 0;
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+  }
+
+  function selectionBox() {
+  let b = null;
+  for (const id of state.selection) {
+    const s = state.index.get(id);
+    if (!s) continue;
+    const r = strokeBox(s);
+    b = b ? { minX: Math.min(b.minX, r.minX), minY: Math.min(b.minY, r.minY), maxX: Math.max(b.maxX, r.maxX), maxY: Math.max(b.maxY, r.maxY) } : r;
+  }
+  return b;
+  }
+
+  function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+  const t = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+
+  /* Попадание щелчка: у линий и контуров — по самой линии, у картинки и надписи — по рамке целиком. */
+  function hits(s, p, tol) {
+  const q = s.pts, near = s.width / 2 + tol;
+  if (s.tool === "image" || s.tool === "text") return p.x >= q[0] - tol && p.x <= q[2] + tol && p.y >= q[1] - tol && p.y <= q[3] + tol;
+  if (s.tool === "rect") {
+    const [x0, y0, x1, y1] = [Math.min(q[0], q[2]), Math.min(q[1], q[3]), Math.max(q[0], q[2]), Math.max(q[1], q[3])];
+    return Math.min(segDist(p.x, p.y, x0, y0, x1, y0), segDist(p.x, p.y, x1, y0, x1, y1),
+      segDist(p.x, p.y, x1, y1, x0, y1), segDist(p.x, p.y, x0, y1, x0, y0)) <= near;
+  }
+  if (s.tool === "ellipse") {
+    const cx = (q[0] + q[2]) / 2, cy = (q[1] + q[3]) / 2, rx = Math.abs(q[2] - q[0]) / 2, ry = Math.abs(q[3] - q[1]) / 2;
+    if (rx < 1 || ry < 1) return segDist(p.x, p.y, q[0], q[1], q[2], q[3]) <= near;
+    const d = Math.hypot((p.x - cx) / rx, (p.y - cy) / ry);
+    return Math.abs(d - 1) * Math.min(rx, ry) <= near;
+  }
+  if (q.length === 2) return Math.hypot(p.x - q[0], p.y - q[1]) <= near;
+  for (let i = 0; i + 3 < q.length; i += 2) if (segDist(p.x, p.y, q[i], q[i + 1], q[i + 2], q[i + 3]) <= near) return true;
+  return false;
+  }
+
+  function objectAt(p) {
+  const tol = 6 / state.view.scale;
+  for (let i = state.strokes.length - 1; i >= 0; i--) {
+    const s = state.strokes[i];
+    if (s.tool !== "eraser" && hits(s, p, tol)) return s;
+  }
+  return null;
+  }
+
+  function segCrossesRect(ax, ay, bx, by, r) {
+  const inside = (x, y) => x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY;
+  if (inside(ax, ay) || inside(bx, by)) return true;
+  // Отсечение Лианга — Барски: пересекает ли отрезок прямоугольник.
+  let t0 = 0, t1 = 1;
+  const dx = bx - ax, dy = by - ay;
+  for (const [pp, qq] of [[-dx, ax - r.minX], [dx, r.maxX - ax], [-dy, ay - r.minY], [dy, r.maxY - ay]]) {
+    if (pp === 0) { if (qq < 0) return false; continue; }
+    const t = qq / pp;
+    if (pp < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return true;
+  }
+
+  /* Рамка выделяет всё, чего касается: линии — по самой линии, фигуры, картинки и надписи — по рамке. */
+  function inBand(s, r) {
+  const b = strokeBox(s, s.pts);
+  if (b.maxX < r.minX || b.minX > r.maxX || b.maxY < r.minY || b.minY > r.maxY) return false;
+  if (s.tool !== "pen" && s.tool !== "eraser" && s.tool !== "line") return true;
+  const q = s.pts;
+  if (q.length === 2) return segCrossesRect(q[0], q[1], q[0], q[1], r);
+  for (let i = 0; i + 3 < q.length; i += 2) if (segCrossesRect(q[i], q[i + 1], q[i + 2], q[i + 3], r)) return true;
+  return false;
+  }
+
+  function clearSelection() {
+  if (!state.selection.size && !state.band) return;
+  state.selection = new Set();
+  state.band = null;
+  invalidate();
+  }
+
+  function pruneSelection() {
+  for (const id of state.selection) if (!state.index.has(id)) state.selection.delete(id);
+  }
+
+  const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+  function handlePoints(b) {
+  const v = state.view;
+  const x0 = b.minX * v.scale + v.x, y0 = b.minY * v.scale + v.y, x1 = b.maxX * v.scale + v.x, y1 = b.maxY * v.scale + v.y;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const all = { nw: [x0, y0], n: [mx, y0], ne: [x1, y0], e: [x1, my], se: [x1, y1], s: [mx, y1], sw: [x0, y1], w: [x0, my] };
+  // У маленькой рамки — только углы, чтобы маркеры не слипались.
+  return HANDLES.filter((h) => h.length === 2 || (x1 - x0 > 40 && y1 - y0 > 40) || (h.length === 1 && ((h === "n" || h === "s") ? x1 - x0 > 40 : y1 - y0 > 40)))
+    .map((h) => ({ h, x: all[h][0], y: all[h][1] }));
+  }
+
+  function handleAt(sx, sy) {
+  if (state.tool !== "select" || !state.selection.size) return null;
+  const b = selectionBox();
+  if (!b) return null;
+  const hit = handlePoints(b).find((p) => Math.abs(p.x - sx) <= 8 && Math.abs(p.y - sy) <= 8);
+  return hit ? hit.h : null;
+  }
+
+  function drawOverlay() {
+  const v = state.view;
+  ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+  const accent = getComputedStyle(stage).getPropertyValue("--accent").trim() || "#7177f8";
+  if (state.band) {
+    const r = state.band;
+    const x = Math.min(r.x0, r.x1) * v.scale + v.x, y = Math.min(r.y0, r.y1) * v.scale + v.y;
+    const w = Math.abs(r.x1 - r.x0) * v.scale, h = Math.abs(r.y1 - r.y0) * v.scale;
+    ctx.fillStyle = "rgba(113, 119, 248, 0.08)";
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+    ctx.setLineDash([]);
+  }
+  if (state.tool !== "select" || !state.selection.size) { placeSelbar(null); return; }
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1;
+  if (state.selection.size <= 60) {        // контуры отдельных объектов
+    ctx.globalAlpha = 0.45;
+    for (const id of state.selection) {
+      const s = state.index.get(id);
+      if (!s || s.tool === "eraser") continue;
+      const r = strokeBox(s);
+      ctx.strokeRect(r.minX * v.scale + v.x + 0.5, r.minY * v.scale + v.y + 0.5, (r.maxX - r.minX) * v.scale, (r.maxY - r.minY) * v.scale);
+    }
+    ctx.globalAlpha = 1;
+  }
+  const b = selectionBox();
+  if (!b) { placeSelbar(null); return; }
+  const x0 = b.minX * v.scale + v.x, y0 = b.minY * v.scale + v.y;
+  ctx.setLineDash([5, 4]);
+  ctx.strokeRect(x0 - 3.5, y0 - 3.5, (b.maxX - b.minX) * v.scale + 7, (b.maxY - b.minY) * v.scale + 7);
+  ctx.setLineDash([]);
+  if (!gesture || gesture.type === "select-wait") {
+    for (const p of handlePoints(b)) {
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(p.x - 4.5, p.y - 4.5, 9, 9);
+      ctx.strokeRect(p.x - 4.5, p.y - 4.5, 9, 9);
+    }
+  }
+  placeSelbar(gesture && gesture.type !== "select-wait" ? null : b);
+  }
+
+  /* Панель действий над выделением: над рамкой (или под ней у верхнего края). */
+  const selbar = el("div", { class: "selbar", role: "toolbar", "aria-label": "Выделенные объекты", hidden: true },
+    ibtn({ icon: "front", tip: "На передний план", onclick: () => orderSelection("front") }),
+    ibtn({ icon: "back", tip: "На задний план", onclick: () => orderSelection("back") }),
+    ibtn({ icon: "copy", tip: "Дублировать (Ctrl+D)", onclick: duplicateSelection }),
+    ibtn({ icon: "trash", tip: "Удалить (Delete)", danger: true, onclick: () => deleteObjects([...state.selection]) }));
+  stage.append(selbar);
+
+  function placeSelbar(b) {
+  if (!b) { selbar.hidden = true; return; }
+  const v = state.view, r = stage.getBoundingClientRect();
+  selbar.hidden = false;
+  const w = selbar.offsetWidth, h = selbar.offsetHeight;
+  let x = ((b.minX + b.maxX) / 2) * v.scale + v.x - w / 2;
+  let y = b.minY * v.scale + v.y - h - 14;
+  if (y < 8) y = b.maxY * v.scale + v.y + 14;
+  x = Math.max(8, Math.min(r.width - w - 8, x));
+  y = Math.max(8, Math.min(r.height - h - 8, y));
+  selbar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
   /* ------------------------------------------------------------ ввод */
@@ -880,6 +1343,11 @@ export function startBoard(opts) {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2) {           // второй палец: отменяем рисование, начинаем жест
     cancelMine();
+    if (state.band || (gesture && gesture.type && gesture.type.startsWith("select"))) {   // жест выделения отменяется
+      state.band = null;
+      if (state.preview && !state.preview.waiting.size) state.preview = null;
+      state.committedDirty = true;
+    }
     const [a, b] = [...pointers.values()];
     gesture = { type: "pinch", dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
     return;
@@ -892,10 +1360,12 @@ export function startBoard(opts) {
     return;
   }
   if (e.button !== 0) return;
+  if (state.tool === "select") { selectDown(e); return; }
+  if (state.tool === "text") { textDown(e); return; }
   const p = toWorld(e.clientX, e.clientY);
   const tool = state.tool;
   state.mine = { id: randomKey(), tool, color: tool === "eraser" ? "#000000" : state.color,
-    width: state.width,
+    width: state.width, opacity: tool === "eraser" ? 100 : state.opacity,
     pts: tool === "pen" || tool === "eraser" ? [round1(p.x), round1(p.y)] : [round1(p.x), round1(p.y), round1(p.x), round1(p.y)] };
   gesture = { type: "draw", shift: e.shiftKey };
   invalidate();
@@ -903,6 +1373,7 @@ export function startBoard(opts) {
 
   canvas.addEventListener("pointermove", (e) => {
   lastPointer = { x: e.clientX, y: e.clientY };
+  if (!gesture && state.tool === "select") hoverCursor(e);
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   sendCursor(e);
   if (!gesture) return;
@@ -924,6 +1395,7 @@ export function startBoard(opts) {
     invalidate();
     return;
   }
+  if (gesture.type.startsWith("select")) { selectMove(e); return; }
   if (gesture.type === "draw" && state.mine) {
     const s = state.mine;
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
@@ -962,6 +1434,7 @@ export function startBoard(opts) {
     return;
   }
   if (gesture.type === "pan") { gesture = null; stage.classList.remove("panning"); return; }
+  if (gesture.type.startsWith("select")) { selectUp(e, e.type === "pointercancel"); return; }
   if (gesture.type === "draw") {
     gesture = null;
     finishMine(e.type === "pointercancel");
@@ -972,9 +1445,206 @@ export function startBoard(opts) {
   canvas.addEventListener("pointerleave", () => { lastPointer = null; cursorPending = { t: "cursor", x: null, y: null }; flushCursor(); });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
+  /* ------------------------------------------------------------ выделение: мышь и касания */
+
+  const CURSORS = { nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
+  function screenPoint(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function inBox(b, p) { return b && p.x >= b.minX && p.x <= b.maxX && p.y >= b.minY && p.y <= b.maxY; }
+
+  function hoverCursor(e) {
+  const sp = screenPoint(e);
+  const h = handleAt(sp.x, sp.y);
+  const p = toWorld(e.clientX, e.clientY);
+  canvas.style.cursor = h ? CURSORS[h] : (inBox(selectionBox(), p) || objectAt(p)) ? "move" : "";
+  }
+
+  function selectDown(e) {
+  const p = toWorld(e.clientX, e.clientY);
+  const sp = screenPoint(e);
+  const h = handleAt(sp.x, sp.y);
+  if (h) {
+    gesture = { type: "select-resize", handle: h, box: selectionBox(), start: p, ids: [...state.selection] };
+    return;
+  }
+  const hit = objectAt(p);
+  if (e.shiftKey && hit) {                 // Shift — добавить или убрать объект
+    if (state.selection.has(hit.id)) state.selection.delete(hit.id); else state.selection.add(hit.id);
+    gesture = { type: "select-wait" };
+    invalidate();
+    return;
+  }
+  if (hit && !state.selection.has(hit.id)) state.selection = new Set([hit.id]);
+  if (hit || inBox(selectionBox(), p)) {
+    gesture = { type: "select-move", start: p, ids: [...state.selection], moved: false, clicked: hit && hit.id };
+    invalidate();
+    return;
+  }
+  if (!e.shiftKey) state.selection = new Set();
+  state.band = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, add: e.shiftKey };
+  gesture = { type: "select-band" };
+  invalidate();
+  }
+
+  const MIN_BOX = 4;                       // наименьший размер рамки при масштабе, экранные пиксели
+  function resizeMatrix(g, p, free) {
+  const b = g.box, W = b.maxX - b.minX, H = b.maxY - b.minY, min = MIN_BOX / state.view.scale;
+  let x0 = b.minX, y0 = b.minY, x1 = b.maxX, y1 = b.maxY;
+  const h = g.handle;
+  if (h.includes("w")) x0 = Math.min(p.x, x1 - min);
+  if (h.includes("e")) x1 = Math.max(p.x, x0 + min);
+  if (h.includes("n")) y0 = Math.min(p.y, y1 - min);
+  if (h.includes("s")) y1 = Math.max(p.y, y0 + min);
+  if (h.length === 2 && !free && W > 0 && H > 0) {   // угол — с сохранением пропорций (Shift — свободно)
+    const k = Math.max((x1 - x0) / W, (y1 - y0) / H);
+    if (h.includes("w")) x0 = x1 - W * k; else x1 = x0 + W * k;
+    if (h.includes("n")) y0 = y1 - H * k; else y1 = y0 + H * k;
+  }
+  const sx = W > 0 ? Math.max(0.002, (x1 - x0) / W) : 1, sy = H > 0 ? Math.max(0.002, (y1 - y0) / H) : 1;
+  return { sx, sy, tx: x0 - b.minX * sx, ty: y0 - b.minY * sy };
+  }
+
+  function selectMove(e) {
+  const g = gesture;
+  const p = toWorld(e.clientX, e.clientY);
+  if (g.type === "select-band") {
+    state.band.x1 = p.x; state.band.y1 = p.y;
+    invalidate();
+    return;
+  }
+  if (g.type === "select-move") {
+    let dx = p.x - g.start.x, dy = p.y - g.start.y;
+    if (!g.moved && Math.hypot(dx, dy) * state.view.scale < 3) return;
+    g.moved = true;
+    if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }   // Shift — строго по оси
+    g.m = { sx: 1, sy: 1, tx: dx, ty: dy };
+  } else if (g.type === "select-resize") {
+    g.moved = true;
+    g.m = resizeMatrix(g, p, e.shiftKey);
+  } else {
+    return;
+  }
+  state.preview = { ids: new Set(g.ids), ...g.m, waiting: new Set() };
+  state.committedDirty = true;
+  invalidate();
+  }
+
+  function selectUp(e, cancelled) {
+  const g = gesture;
+  gesture = null;
+  if (g.type === "select-band") {
+    const r = state.band;
+    state.band = null;
+    const box = { minX: Math.min(r.x0, r.x1), minY: Math.min(r.y0, r.y1), maxX: Math.max(r.x0, r.x1), maxY: Math.max(r.y0, r.y1) };
+    if (!cancelled && (box.maxX - box.minX) * state.view.scale > 2) {
+      for (const s of state.strokes) if (inBand(s, box)) state.selection.add(s.id);
+    }
+    invalidate();
+    return;
+  }
+  if (g.type === "select-move" || g.type === "select-resize") {
+    if (cancelled || !g.moved || !g.m) {
+      state.preview = null;
+      // Щелчок без сдвига по объекту из группы — выделить только его.
+      if (!cancelled && g.type === "select-move" && g.clicked && !g.moved) state.selection = new Set([g.clicked]);
+    } else if (g.m.sx === 1 && g.m.sy === 1 && g.m.tx === 0 && g.m.ty === 0) {
+      state.preview = null;
+    } else {
+      transformObjects(g.ids, g.m, true);
+    }
+    state.committedDirty = true;
+    invalidate();
+  }
+  }
+
+  /* ------------------------------------------------------------ надписи */
+
+  let editor = null;   // {ta, id, x, y, size, kx, color, opacity}
+
+  function textDown(e) {
+  const p = toWorld(e.clientX, e.clientY);
+  const hit = objectAt(p);
+  if (hit && hit.tool === "text") { editText(hit); return; }
+  if (editor) { closeTextEditor(true); return; }   // щелчок мимо — закончить надпись
+  openTextEditor({ x: p.x, y: p.y - textSize() * TEXT_LINE / 2, size: textSize(), color: state.color, opacity: state.opacity });
+  }
+
+  function editText(s) {
+  const lines = s.text.split("\n");
+  const size = (s.pts[3] - s.pts[1]) / (lines.length * TEXT_LINE);
+  const kx = (s.pts[2] - s.pts[0]) / textWidth(lines, size);
+  openTextEditor({ id: s.id, x: s.pts[0], y: s.pts[1], size, kx, text: s.text, color: s.color, opacity: s.opacity || 100 });
+  }
+
+  function openTextEditor(o) {
+  closeTextEditor(true);
+  const ta = el("textarea", { class: "board-text-editor", rows: 1, spellcheck: "false", "aria-label": "Надпись на доске",
+    placeholder: "Текст" });
+  ta.value = o.text || "";
+  ta.maxLength = 2000;
+  editor = { ...o, kx: o.kx || 1, ta };
+  state.editing = o.id || null;
+  ta.style.color = o.color;
+  ta.style.opacity = String((o.opacity || 100) / 100);
+  ta.addEventListener("input", placeEditor);
+  ta.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeTextEditor(true); }
+  });
+  ta.addEventListener("blur", () => { if (editor && editor.ta === ta) closeTextEditor(true); });
+  stage.append(ta);
+  state.committedDirty = true;
+  invalidate();
+  placeEditor();
+  requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+  }
+
+  function placeEditor() {
+  if (!editor) return;
+  const v = state.view, ta = editor.ta;
+  const size = editor.size * v.scale;
+  ta.style.font = textFont(size);
+  ta.style.lineHeight = String(TEXT_LINE);
+  ta.style.transform = `translate(${editor.x * v.scale + v.x}px, ${editor.y * v.scale + v.y}px) scaleX(${editor.kx})`;
+  const lines = (ta.value || ta.placeholder).split("\n");
+  ta.style.width = Math.ceil(textWidth(lines, size) + size * 0.6) + "px";
+  ta.style.height = Math.ceil(lines.length * size * TEXT_LINE + 2) + "px";
+  }
+
+  function closeTextEditor(commit) {
+  if (!editor) return;
+  const ed = editor;
+  editor = null;
+  state.editing = null;
+  ed.ta.remove();
+  state.committedDirty = true;
+  invalidate();
+  if (!commit) return;
+  const text = cleanText(ed.ta.value);
+  if (ed.id) {
+    const s = state.index.get(ed.id);
+    if (!s || text === s.text) return;
+    if (!text) { deleteObjects([ed.id]); return; }
+    restyle([{ id: ed.id, text, pts: textBox(text, ed.size, s.pts[0], s.pts[1], ed.kx) }]);
+    return;
+  }
+  if (!text || !online()) return;
+  state.redo = [];
+  commitMine({ id: randomKey(), tool: "text", color: ed.color, width: 1, opacity: ed.opacity,
+    pts: textBox(text, ed.size, ed.x, ed.y), text });
+  syncToolbar();
+  }
+
+  canvas.addEventListener("dblclick", (e) => {
+  if (state.tool !== "select") return;
+  const hit = objectAt(toWorld(e.clientX, e.clientY));
+  if (hit && hit.tool === "text") { state.selection = new Set(); editText(hit); }
+  });
+
   function strokePayload(s) {
   const p = { id: s.id, tool: s.tool, color: s.color, width: s.width, pts: s.pts };
   if (s.image) p.image = s.image;
+  if (s.text != null) p.text = s.text;
+  if (s.opacity && s.opacity !== 100) p.opacity = s.opacity;
   return p;
   }
 
@@ -1105,13 +1775,37 @@ export function startBoard(opts) {
   const onScreen = () => opts.root.isConnected;
   listen(document, "keydown", (e) => {
   if (!onScreen()) return;
-  const typing = e.target instanceof Element && e.target.closest("input, textarea, dialog[open]");
-  if (typing) return;
+  // Ползунок текст не принимает: горячие клавиши доски работают и после него (стрелки остаются ползунку).
+  const slider = e.target instanceof HTMLInputElement && e.target.type === "range";
+  const typing = !slider && e.target instanceof Element && e.target.closest("input, textarea, dialog[open]");
+  if (typing || (slider && e.key.startsWith("Arrow"))) return;
   const mod = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   if (mod && (k === "z" || k === "я")) { e.preventDefault(); (e.shiftKey ? redo : undo)(); return; }
   if (mod && (k === "y" || k === "н")) { e.preventDefault(); redo(); return; }
+  if (mod && (k === "a" || k === "ф" || e.code === "KeyA")) {
+    e.preventDefault();
+    setTool("select");
+    state.selection = new Set(state.strokes.map((s) => s.id));
+    invalidate();
+    return;
+  }
+  if (mod && (k === "d" || k === "в" || e.code === "KeyD")) {
+    if (state.tool === "select" && state.selection.size) { e.preventDefault(); duplicateSelection(); }
+    return;
+  }
   if (mod) return;
+  if (state.tool === "select" && state.selection.size) {
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteObjects([...state.selection]); return; }
+    if (e.key === "Escape") { clearSelection(); return; }
+    const step = (e.shiftKey ? 10 : 1);
+    const arrow = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (arrow) {
+      e.preventDefault();
+      transformObjects([...state.selection], { sx: 1, sy: 1, tx: arrow[0], ty: arrow[1] });
+      return;
+    }
+  }
   if (e.code === "Space") { if (!spaceDown) { spaceDown = true; stage.classList.add("space"); } e.preventDefault(); return; }
   const tool = TOOLS.find((t) => t.key === e.key.toLowerCase() || ("Key" + t.key.toUpperCase()) === e.code);
   if (tool) { setTool(tool.id); return; }
@@ -1184,8 +1878,7 @@ export function startBoard(opts) {
     if (!state.ready) throw new Error("Нет связи: дождитесь подключения");
     const title = $("board-title").textContent;
     const strokes = state.strokes.map((s) => {
-      const out = { tool: s.tool, color: s.color, width: s.width, pts: s.pts };
-      if (s.image) out.image = s.image;
+      const { id, ...out } = strokePayload(s);
       return out;
     });
     // Картинки — внутри файла (data:URL): файл переносится на другую доску целиком.
@@ -1239,6 +1932,7 @@ export function startBoard(opts) {
     state.pending.clear();
     state.history = [];
     state.redo = [];
+    state.selection = new Set();
     state.committedDirty = true;
   }
   for (const s of msg.strokes) addStroke(s);
@@ -1567,18 +2261,36 @@ export function startBoard(opts) {
       }
       invalidate();
       break;
-    case "stroke":
+    case "stroke": {
       state.pending.delete(msg.stroke.id);
-      addStroke(msg.stroke);
+      const known = state.index.get(msg.stroke.id);
+      if (known) { Object.assign(known, msg.stroke); state.committedDirty = true; }  // версия сервера — главная
+      else addStroke(msg.stroke);
       invalidate();
       break;
+    }
     case "remove":
       removeStroke(msg.id);
+      pruneSelection();
       syncToolbar();
+      break;
+    case "transform":
+      applyTransform(msg);
+      break;
+    case "style":
+      applyStyle(msg.items);
+      break;
+    case "delete":
+      removeMany(msg.ids);
+      syncToolbar();
+      break;
+    case "order":
+      applyOrder(msg.ids, msg.to === "front");
       break;
     case "reject":
       state.pending.delete(msg.id);
       removeStroke(msg.id);
+      pruneSelection();
       toast(msg.message || "Штрих не сохранён", "error");
       syncToolbar();
       break;
@@ -1609,6 +2321,7 @@ export function startBoard(opts) {
       applyImport(msg);
       break;
     case "error":
+      if (msg.op && state.preview) { state.preview = null; state.committedDirty = true; invalidate(); }
       toast(msg.message || "Ошибка", "error");
       break;
   }
@@ -1633,7 +2346,9 @@ export function startBoard(opts) {
   state.pending.clear();
   for (const s of msg.strokes) { state.strokes.push(s); state.index.set(s.id, s); }
   for (const s of unsent) if (!state.index.has(s.id)) { addStroke(s); state.pending.set(s.id, s); send({ t: "stroke", stroke: s }); }
-  if (firstLoad) state.history = msg.strokes.filter((s) => s.by === state.me.tag).map((s) => s.id);
+  if (firstLoad) state.history = msg.strokes.filter((s) => s.by === state.me.tag).map((s) => ({ k: "add", ids: [s.id] }));
+  state.preview = null;          // неподтверждённые правки после обрыва связи не применены
+  pruneSelection();
   state.limits = msg.limits || {};
   state.savedAt = msg.savedAt;
   state.unsaved = false;
@@ -1676,6 +2391,7 @@ export function startBoard(opts) {
   buildToolbar();
   resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(stage);
+  resizeObserver.observe(toolbar);   // высота панели задаёт отступ блока масштаба на телефоне
   resize();
   resetView();
   if (!/^[A-Za-z0-9_-]{16,40}$/.test(BOARD_ID)) { showMessage("Неверная ссылка", "Проверьте ссылку или создайте новую доску."); return; }

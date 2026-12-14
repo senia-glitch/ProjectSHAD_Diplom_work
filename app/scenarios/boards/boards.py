@@ -11,7 +11,7 @@ import os
 import re
 import secrets
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from core import BaseScenario, ConflictError, NotFoundError, ValidationError, register_scenario
@@ -24,7 +24,10 @@ from app.utils.participants import is_cancelled_row
 BOARD_ID_PATTERN = r'^[A-Za-z0-9_-]{16,40}$'
 KEY_PATTERN = r'^[A-Za-z0-9_-]{8,40}$'
 COORD_LIMIT = 1_000_000
-Tool = Literal['pen', 'eraser', 'line', 'rect', 'ellipse', 'image']
+Tool = Literal['pen', 'eraser', 'line', 'rect', 'ellipse', 'image', 'text']
+BOX_TOOLS = ('image', 'text')   # объекты-рамки: pts — левый верхний и правый нижний углы
+TEXT_MAX_CHARS = 2000
+OPS_MAX_IDS = 2000              # объектов в одной правке выделения (клиент делит большие на части)
 
 # ---------------------------------------------------------------- код входа
 
@@ -73,14 +76,23 @@ def author_tag(author: str) -> str:
 
 # ---------------------------------------------------------------- штрихи и файл доски
 
+def clean_board_text(value: str) -> str:
+    """Надпись на доске: печатные символы и переводы строк, без пустых краёв."""
+    lines = value.replace('\r\n', '\n').replace('\r', '\n').replace('\t', '    ').split('\n')
+    return '\n'.join(''.join(ch for ch in line if ch.isprintable()).rstrip() for line in lines).strip('\n')
+
+
 class StrokeData(BaseModel):
-    """Содержимое штриха без ключа. pts — плоский список [x0, y0, x1, y1, ...].
-    Картинка — элемент tool = image: image — ключ файла доски, pts — левый верхний и правый нижний углы."""
+    """Объект доски без ключа. pts — плоский список [x0, y0, x1, y1, ...].
+    Картинка (tool = image) и надпись (tool = text) — рамки: pts — левый верхний и правый нижний углы,
+    image — ключ файла доски, text — надпись (вписывается в рамку). opacity — непрозрачность, %."""
     tool: Tool
     color: str = Field(pattern=r'^#[0-9a-fA-F]{6}$')
     width: int = Field(ge=1, le=500)  # единый размер инструмента: ползунок 1–500
     pts: list[float] = Field(min_length=2, max_length=8000)
     image: str | None = Field(default=None, pattern=KEY_PATTERN)
+    opacity: int = Field(default=100, ge=5, le=100)
+    text: str | None = Field(default=None, max_length=TEXT_MAX_CHARS * 2)
 
     @field_validator('pts')
     @classmethod
@@ -97,21 +109,82 @@ class StrokeData(BaseModel):
         return value.lower()
 
     @model_validator(mode='after')
-    def check_image(self):
+    def check_kind(self):
+        if self.tool in BOX_TOOLS:
+            p = self.pts
+            if len(p) != 4 or p[2] <= p[0] or p[3] <= p[1]:
+                raise ValueError(f'{self.tool} needs pts [x0, y0, x1, y1] with x1 > x0 and y1 > y0')
         if self.tool == 'image':
             if not self.image:
                 raise ValueError('image key required')
-            p = self.pts
-            if len(p) != 4 or p[2] <= p[0] or p[3] <= p[1]:
-                raise ValueError('image needs pts [x0, y0, x1, y1] with x1 > x0 and y1 > y0')
         elif self.image is not None:
             raise ValueError('image key is allowed only for tool=image')
+        if self.tool == 'text':
+            self.text = clean_board_text(self.text or '')
+            if not self.text:
+                raise ValueError('text required')
+            if len(self.text) > TEXT_MAX_CHARS:
+                raise ValueError(f'Надпись длиннее {TEXT_MAX_CHARS} символов')
+        elif self.text is not None:
+            raise ValueError('text is allowed only for tool=text')
         return self
 
 
 class StrokeDTO(StrokeData):
     """Законченный штрих с ключом, который назначает клиент."""
     id: str = Field(pattern=KEY_PATTERN)
+
+
+# ---------------------------------------------------------------- правки выделенных объектов
+# Правит любой участник доски (как и очистка): доска общая, создатель может исключить участника.
+
+ObjectKey = Annotated[str, Field(pattern=KEY_PATTERN)]
+
+
+class TransformOp(BaseModel):
+    """Перемещение и масштаб: x' = x * sx + tx, y' = y * sy + ty (без отражения)."""
+    ids: list[ObjectKey] = Field(min_length=1, max_length=OPS_MAX_IDS)
+    sx: float = Field(gt=0.001, le=1000)
+    sy: float = Field(gt=0.001, le=1000)
+    tx: float = Field(ge=-COORD_LIMIT, le=COORD_LIMIT)
+    ty: float = Field(ge=-COORD_LIMIT, le=COORD_LIMIT)
+    op: str = Field(default='', max_length=40)
+
+
+class StyleItem(BaseModel):
+    """Новый вид объекта: только переданные поля. text и pts — правка надписи (рамка под новый текст)."""
+    id: ObjectKey
+    opacity: int | None = Field(default=None, ge=5, le=100)
+    color: str | None = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
+    width: int | None = Field(default=None, ge=1, le=500)
+    text: str | None = Field(default=None, max_length=TEXT_MAX_CHARS * 2)
+    pts: list[float] | None = Field(default=None, min_length=4, max_length=4)
+
+    @model_validator(mode='after')
+    def check(self):
+        if self.color is not None:
+            self.color = self.color.lower()
+        if (self.text is None) != (self.pts is None):
+            raise ValueError('text and pts go together')
+        if self.text is not None:
+            self.text = clean_board_text(self.text)
+            if not self.text or len(self.text) > TEXT_MAX_CHARS:
+                raise ValueError('bad text')
+            p = self.pts
+            if not all(math.isfinite(v) and abs(v) <= COORD_LIMIT for v in p) or p[2] <= p[0] or p[3] <= p[1]:
+                raise ValueError('bad text box')
+            self.pts = [round(v, 1) for v in p]
+        return self
+
+
+class StyleOp(BaseModel):
+    items: list[StyleItem] = Field(min_length=1, max_length=OPS_MAX_IDS)
+
+
+class IdsOp(BaseModel):
+    """Удаление или перенос на передний (front) / задний (back) план."""
+    ids: list[ObjectKey] = Field(min_length=1, max_length=OPS_MAX_IDS)
+    to: Literal['front', 'back'] | None = None
 
 
 class BoardFile(BaseModel):
@@ -182,6 +255,8 @@ class StoredStroke(BaseModel):
     width: int
     pts_json: str
     image: str | None = None
+    opacity: int = 100
+    text: str | None = None
 
 
 class StoredChat(BaseModel):
@@ -306,16 +381,17 @@ def _stroke_arrays(strokes: list[StoredStroke]) -> dict:
     return {'keys': [s.key for s in strokes], 'authors': [s.author for s in strokes],
             'tools': [s.tool for s in strokes], 'colors': [s.color for s in strokes],
             'widths': [s.width for s in strokes], 'points': [s.pts_json for s in strokes],
-            'images': [s.image for s in strokes]}
+            'images': [s.image for s in strokes], 'opacities': [s.opacity for s in strokes],
+            'texts': [s.text for s in strokes]}
 
 
 _INSERT_STROKES = (
-    'INSERT INTO board_strokes (board_id, stroke_key, author_key, tool, color, width, points, image) '
-    'SELECT {board}, u.k, u.a, u.t, u.c, u.w, u.p, u.i '
+    'INSERT INTO board_strokes (board_id, stroke_key, author_key, tool, color, width, points, image, opacity, text) '
+    'SELECT {board}, u.k, u.a, u.t, u.c, u.w, u.p, u.i, u.o, u.x '
     'FROM unnest(CAST(:keys AS varchar[]), CAST(:authors AS varchar[]), CAST(:tools AS varchar[]), '
     'CAST(:colors AS varchar[]), CAST(:widths AS smallint[]), CAST(:points AS text[]), '
-    'CAST(:images AS varchar[])) '
-    'WITH ORDINALITY AS u(k, a, t, c, w, p, i, n) ORDER BY u.n')
+    'CAST(:images AS varchar[]), CAST(:opacities AS smallint[]), CAST(:texts AS text[])) '
+    'WITH ORDINALITY AS u(k, a, t, c, w, p, i, o, x, n) ORDER BY u.n')
 
 
 CODE_TAKEN = 'Такой код уже используется: выберите другой'
@@ -512,7 +588,7 @@ class LoadBoard(BaseScenario):
         if not boards:
             raise NotFoundError('Доска не найдена')
         strokes = await self._db.query(
-            'SELECT stroke_key, author_key, tool, color, width, points, image FROM board_strokes '
+            'SELECT stroke_key, author_key, tool, color, width, points, image, opacity, text FROM board_strokes '
             'WHERE board_id = :id ORDER BY id', {'id': dto.board_id})
         chat = await self._db.query(
             'SELECT author_key, name, color, text, created_at FROM board_chat_messages '
@@ -520,7 +596,8 @@ class LoadBoard(BaseScenario):
         return BoardSnapshot(
             **boards[0],
             strokes=[StoredStroke(key=r['stroke_key'], author=r['author_key'], tool=r['tool'], color=r['color'],
-                                  width=r['width'], pts_json=r['points'], image=r.get('image'))
+                                  width=r['width'], pts_json=r['points'], image=r.get('image'),
+                                  opacity=r.get('opacity') or 100, text=r.get('text'))
                      for r in strokes],
             chat=[StoredChat(author=r['author_key'], name=r['name'], color=r['color'], text=r['text'],
                              at=r['created_at']) for r in chat])

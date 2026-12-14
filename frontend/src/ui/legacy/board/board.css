@@ -177,6 +177,21 @@
 .board-page .size-input { width: 32px; height: 32px; padding: 0 2px; font: 500 13px var(--sans); text-align: center; color: var(--text); background: transparent; border: 1px solid var(--line-strong); border-radius: 8px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
 .board-page .size-input::-webkit-outer-spin-button, .board-page .size-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .board-page .size-input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+/* Прозрачность: значок, процент и ползунок (как у размера). */
+.board-page .tb-opacity { grid-template-columns: repeat(2, 32px); align-items: center; justify-items: center; row-gap: 6px; }
+.board-page .tb-opacity .opacity-range { grid-column: 1 / -1; grid-row: 2; }
+.board-page .opacity-icon { display: grid; place-items: center; width: 32px; height: 32px; color: var(--current, var(--text)); opacity: max(var(--opacity, 1), .35); }
+.board-page .opacity-icon .icon svg { width: 18px; height: 18px; }
+.board-page .opacity-value { font: 500 12px var(--sans); color: var(--muted); font-variant-numeric: tabular-nums; }
+.board-page .opacity-range { width: 68px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.board-page .stage[data-tool="select"] { cursor: default; }
+.board-page .stage[data-tool="text"] { cursor: text; }
+/* Панель действий над выделением. */
+.board-page .selbar { position: absolute; left: 0; top: 0; z-index: 18; display: flex; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md, 10px); box-shadow: 0 6px 18px rgba(0, 0, 0, .18); }
+.board-page .selbar[hidden] { display: none; }
+/* Поле ввода надписи прямо на холсте. */
+.board-page .board-text-editor { position: absolute; left: 0; top: 0; z-index: 17; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--accent); outline-offset: 2px; background: transparent; resize: none; overflow: hidden; white-space: pre; transform-origin: 0 0; box-shadow: none; }
+.board-page .board-text-editor::placeholder { color: inherit; opacity: .4; }
 .board-page .zoombar { position: absolute; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); z-index: 20; }
 .board-page .zoombar [data-tip]::after { top: auto; bottom: calc(100% + 8px); transform: translate(-50%, 3px); }
 .board-page .zoombar [data-tip]:hover::after, .board-page .zoombar [data-tip]:focus-visible::after { transform: translate(-50%, 0); }
@@ -280,7 +295,9 @@
 .board-page .tb-size .size-range { width: 120px; height: 32px; order: 2; }
 .board-page .size-preview { order: 1; }
 .board-page .size-input { order: 3; width: 48px; }
-.board-page .zoombar { bottom: 72px; right: 8px; }
+.board-page .tb-opacity { display: flex; align-items: center; gap: 6px; }
+.board-page .tb-opacity .opacity-range { width: 96px; height: 32px; }
+.board-page .zoombar { bottom: calc(var(--toolbar-h, 56px) + 16px); right: 8px; }
 .board-page .board-title-box.offline .pill { display: inline-flex; }
 }
 @media (prefers-reduced-motion: reduce) {

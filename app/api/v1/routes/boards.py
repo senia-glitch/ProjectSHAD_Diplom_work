@@ -25,7 +25,8 @@ from app.scenarios.boards.boards import (BOARD_ID_PATTERN, CHAT_MAX_CHARS, KEY_P
                                   BoardFile, BoardList, ChatTextDTO, CodeDTO, CreateBoardDTO, Done, JoinedBoardList,
                                          MemberBoardDTO, OwnedBoardDTO, OwnerDTO, SetCodeDTO, StrokeDTO,
                                          UserRefDTO, LessonBoardDTO, LessonBoardRef, checked_code, author_tag,
-                                         user_key, BoardIdDTO, ImageRefDTO, StoreImageDTO, StoredImage)
+                                         user_key, BoardIdDTO, IdsOp, ImageRefDTO, StoreImageDTO, StoredImage,
+                                         StyleOp, TransformOp)
 
 router = APIRouter(tags=['boards'])
 log = logging.getLogger('app.board')
@@ -457,6 +458,36 @@ async def board_socket(ws: WebSocket, board_id: str):
                         continue
                     room.add_stroke(rec)
                     room.broadcast('{"t":"stroke","from":"%s","stroke":%s}' % (peer.id, rec.wire()))
+
+                elif kind == 'transform':
+                    op = TransformOp.model_validate(msg)
+                    try:
+                        moved = room.transform(op.ids, op.sx, op.sy, op.tx, op.ty)
+                    except LimitError as exc:
+                        peer.send({'t': 'error', 'message': str(exc), 'op': op.op})
+                        continue
+                    # Отправителю — тоже: он применяет правку по подтверждению, порядок у всех один.
+                    room.broadcast({'t': 'transform', 'ids': moved, 'sx': op.sx, 'sy': op.sy, 'tx': op.tx,
+                                    'ty': op.ty, 'op': op.op, 'from': peer.id})
+
+                elif kind == 'style':
+                    applied = room.restyle(StyleOp.model_validate(msg).items)
+                    if applied:
+                        room.broadcast({'t': 'style', 'items': applied, 'from': peer.id})
+
+                elif kind == 'delete':
+                    removed = room.delete(IdsOp.model_validate(msg).ids)
+                    if removed:
+                        room.broadcast({'t': 'delete', 'ids': removed, 'from': peer.id})
+
+                elif kind == 'order':
+                    op = IdsOp.model_validate(msg)
+                    if op.to is None:
+                        peer.send({'t': 'error', 'message': 'Некорректные данные'})
+                        continue
+                    moved = room.reorder(op.ids, op.to == 'front')
+                    if moved:
+                        room.broadcast({'t': 'order', 'ids': moved, 'to': op.to, 'from': peer.id})
 
                 elif kind == 'remove':
                     key = msg.get('id')
