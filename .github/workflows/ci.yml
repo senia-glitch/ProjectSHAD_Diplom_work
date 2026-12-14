@@ -1,0 +1,96 @@
+# Проверки на каждый push и pull request: backend (с PostgreSQL) и frontend.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend — pytest с PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_USER: shad
+          POSTGRES_PASSWORD: shad-ci
+          POSTGRES_DB: shad_tutoring
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U shad -d shad_tutoring"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PYTHONUTF8: "1"
+      SHAD_RUN_DB_TESTS: "1"
+      PGPASSWORD: shad-ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Зависимости
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip check
+
+      - name: Настройки и тестовая БД
+        # Только для CI: учётные данные временного контейнера PostgreSQL, не рабочие.
+        run: |
+          sed -e 's#^DB_URL=.*#DB_URL=postgresql+psycopg://shad:shad-ci@localhost:5432/shad_tutoring#' \
+              -e 's#^DB_URL_ASYNC=.*#DB_URL_ASYNC=postgresql+asyncpg://shad:shad-ci@localhost:5432/shad_tutoring#' \
+              -e 's#^TEST_DB_URL=.*#TEST_DB_URL=postgresql+psycopg://shad:shad-ci@localhost:5432/shad_tutoring_test#' \
+              -e 's#^TEST_DB_URL_ASYNC=.*#TEST_DB_URL_ASYNC=postgresql+asyncpg://shad:shad-ci@localhost:5432/shad_tutoring_test#' \
+              .infra.env.example > .infra.env
+          python -m scripts.configure
+          psql -h localhost -U shad -d shad_tutoring -c "CREATE DATABASE shad_tutoring_test"
+
+      - name: Миграции на чистой БД
+        run: python -m scripts.migrate
+
+      - name: Проверка приложения (fastbase)
+        run: python -m fastbase.cli check
+
+      - name: pytest
+        # .tmp — временная папка pytest из pyproject.toml (в git не хранится).
+        run: |
+          mkdir -p .tmp
+          python -m pytest -q
+
+  frontend:
+    name: Frontend — vitest и сборка
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
