@@ -311,7 +311,7 @@ async function onReject(reason) {
 
 .notes { margin-bottom: 16px; }
 .lesson-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-.lesson-main { display: grid; gap: 16px; min-width: 0; }
+.lesson-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .lesson-side { display: grid; gap: 16px; }
 .panel h3 { margin: 0 0 12px; font-size: 15px; }
 .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; }
@@ -342,5 +342,9 @@ async function onReject(reason) {
   .join { padding: 18px 16px; }
   .join-actions .btn { width: 100%; }
   .join-decide .btn { flex: 1 1 auto; }
+  /* Строка участника: имя рядом с аватаром, оплата и действия — второй строкой под именем. */
+  .people li { flex-wrap: wrap; row-gap: 8px; }
+  .people li .grow { flex: 1 1 calc(100% - 48px); min-width: 0; }
+  .people li > :nth-child(3) { margin-left: 48px; }
 }
 </style>

@@ -177,7 +177,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.site-editor { display: grid; gap: 10px; margin-bottom: 24px; }
+.site-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 24px; }
 .block-card { padding: 12px 14px; }
 .block-card.hidden { opacity: .75; }
 .block-card.open { border-color: var(--accent); }

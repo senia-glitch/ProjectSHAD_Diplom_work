@@ -19,6 +19,7 @@
       </div>
       <div v-if="!rows.length" class="state-box"><p>Нет данных за выбранный период</p></div>
       <template v-else>
+        <div class="pay-scroll">
         <table class="pay-table">
           <thead>
             <tr>
@@ -48,6 +49,7 @@
             </tr>
           </tbody>
         </table>
+        </div>
         <section class="card">
           <h3>Итоги по ученикам</h3>
           <table class="pay-table">
@@ -125,7 +127,11 @@ function formatDate(iso) {
 .pay-table th { background: var(--color-gray-50); font-weight: 600; }
 .card { background: var(--color-white); border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); padding: 16px; }
 .card h3 { margin: 0 0 12px; font-size: 16px; }
+/* Узкий экран: таблица прокручивается сама, страница по ширине не разъезжается. */
+.pay-scroll { overflow-x: auto; border-radius: var(--radius-lg); scrollbar-width: thin; }
+.pay-scroll .pay-table td:nth-child(2) { white-space: nowrap; }
 @media (max-width: 700px) {
   .summary { grid-template-columns: 1fr; }
+  .pay-table th, .pay-table td { padding: 8px; font-size: 13px; }
 }
 </style>
