@@ -76,11 +76,13 @@ class StrokeRec:
     width: int
     pts_json: str
     values: int
+    image: str | None = None
 
     def wire(self) -> str:
-        # Поля проверены схемой (ключ, цвет, инструмент), pts — уже готовый JSON.
+        # Поля проверены схемой (ключи, цвет, инструмент), pts — уже готовый JSON.
+        image = f',"image":"{self.image}"' if self.image else ''
         return (f'{{"id":"{self.key}","tool":"{self.tool}","color":"{self.color}","width":{self.width},'
-                f'"by":"{self.tag}","pts":{self.pts_json}}}')
+                f'"by":"{self.tag}","pts":{self.pts_json}{image}}}')
 
 
 @dataclass(slots=True)
@@ -165,7 +167,7 @@ class Room:
     def make_stroke(self, data: StrokeData, key: str, author: str) -> StrokeRec:
         return StrokeRec(key=key, author=author, tag=author_tag(author), tool=data.tool, color=data.color,
                          width=data.width, pts_json=json.dumps(data.pts, separators=(',', ':')),
-                         values=len(data.pts))
+                         values=len(data.pts), image=data.image)
 
     def check_capacity(self, strokes: int, values: int, max_strokes: int, max_values: int):
         if len(self.strokes) + strokes > max_strokes or self.values + values > max_values:
@@ -211,7 +213,8 @@ class Room:
         return SaveBoardDTO.model_construct(
             board_id=self.board_id,
             strokes=[StoredStroke.model_construct(key=r.key, author=r.author, tool=r.tool, color=r.color,
-                                                  width=r.width, pts_json=r.pts_json) for r in self.strokes.values()],
+                                                  width=r.width, pts_json=r.pts_json, image=r.image)
+                     for r in self.strokes.values()],
             chat=[StoredChat.model_construct(author=m.author, name=m.name, color=m.color, text=m.text, at=m.at)
                   for m in self.chat])
 
@@ -257,7 +260,7 @@ class Hub:
                 for s in snap.strokes:
                     room.strokes[s.key] = StrokeRec(
                         key=s.key, author=s.author, tag=author_tag(s.author), tool=s.tool, color=s.color,
-                        width=s.width, pts_json=s.pts_json, values=s.pts_json.count(',') + 1)
+                        width=s.width, pts_json=s.pts_json, values=s.pts_json.count(',') + 1, image=s.image)
                     room.values += room.strokes[s.key].values
                 for m in snap.chat[-self.chat_keep:]:
                     room.chat_seq += 1

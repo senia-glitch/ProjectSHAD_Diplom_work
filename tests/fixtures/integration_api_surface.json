@@ -119,6 +119,20 @@
     "scenario": "boards.admit"
   },
   {
+    "method": "POST",
+    "path": "/api/v1/boards/{board_id}/images",
+    "action": "boards.image_upload",
+    "response": "StoredImage",
+    "scenario": "boards.store_image"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/boards/{board_id}/images/{key}",
+    "action": "boards.image",
+    "response": null,
+    "scenario": "boards.image"
+  },
+  {
     "method": "GET",
     "path": "/api/v1/testing/student/results",
     "action": "testing.results_mine",

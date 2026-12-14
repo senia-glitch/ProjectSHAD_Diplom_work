@@ -156,7 +156,7 @@ import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '../../blocks/layout/MainLayout.vue'
 import BoardChat from './BoardChat.vue'
 import { useUser, useLogout } from '../../composables/index.js'
-import { boardSocketToken, uploadBoardFile } from '../../../logic/actions/index.js'
+import { boardSocketToken, loadBoardImage, uploadBoardFile, uploadBoardImage } from '../../../logic/actions/index.js'
 import { startBoard, setBoardPortalVisible } from '../../legacy/board/board.js'
 import '../../legacy/board/board.css'
 
@@ -178,6 +178,8 @@ function mount() {
     host: {
       token: (opts) => boardSocketToken(opts),
       importBoard: (id, body) => uploadBoardFile(id, body),
+      uploadImage: (id, blob) => uploadBoardImage(id, blob),
+      loadImage: (id, key) => loadBoardImage(id, key),
       navigate: (path) => router.push(path),
     },
   })

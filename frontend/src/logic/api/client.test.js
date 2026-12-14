@@ -75,3 +75,30 @@ describe('apiFetch: отказ без согласия на обработку �
     expect(consent).not.toHaveBeenCalled()
   })
 })
+
+describe('apiFetch: файлы и картинки', () => {
+  beforeEach(() => {
+    registerTokenProvider(() => 'tok')
+    registerRefreshHandler(() => Promise.resolve(null))
+    registerUnauthorizedHandler(() => {})
+  })
+
+  it('Blob уходит как есть со своим типом, а не JSON', async () => {
+    const blob = new Blob(['png'], { type: 'image/png' })
+    globalThis.fetch = vi.fn(async () => jsonResponse(201, { key: 'k1' }))
+    const out = await apiFetch('/api/v1/boards/b/images', { method: 'POST', body: blob })
+    const init = globalThis.fetch.mock.calls[0][1]
+    expect(init.body).toBe(blob)
+    expect(init.headers['Content-Type']).toBe('image/png')
+    expect(init.headers.Authorization).toBe('Bearer tok')
+    expect(out).toEqual({ key: 'k1' })
+  })
+
+  it('asBlob: успешный ответ — двоичный, ошибка — по-прежнему JSON', async () => {
+    const blob = new Blob(['img'], { type: 'image/png' })
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, blob: async () => blob, json: async () => { throw new Error('not json') } }))
+    expect(await apiFetch('/img', { asBlob: true })).toBe(blob)
+    globalThis.fetch = vi.fn(async () => jsonResponse(404, { error: { message: 'Картинка не найдена' } }))
+    await expect(apiFetch('/img', { asBlob: true })).rejects.toMatchObject({ status: 404, message: 'Картинка не найдена' })
+  })
+})

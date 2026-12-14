@@ -2,7 +2,7 @@
    Разметку даёт Vue-страница ui/pages/board; startBoard(opts) подключает холст, чат и WebSocket
    и возвращает destroy() для ухода со страницы. Вход — по токену платформы и коду доски. */
 
-const host = { token: async () => "", importBoard: null, navigate: () => {} };
+const host = { token: async () => "", importBoard: null, uploadImage: null, loadImage: null, navigate: () => {} };
 let portalNode = null;
 function portal() {
   if (!portalNode || !portalNode.isConnected) {
@@ -216,6 +216,15 @@ function saveBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+function blobDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Не удалось прочитать картинку доски"));
+    reader.readAsDataURL(blob);
+  });
+}
+
 function safeFileName(title) {
   return (title || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").trim() || "doska";
 }
@@ -352,6 +361,8 @@ export function startBoard(opts) {
   const actions = el("div", { class: "tb-group" },
     ibtn({ icon: "undo", tip: "Отменить (Ctrl+Z)", tipPos: "right", id: "undo-btn", onclick: undo }),
     ibtn({ icon: "redo", tip: "Повторить (Ctrl+Shift+Z)", tipPos: "right", id: "redo-btn", onclick: redo }),
+    ibtn({ icon: "image", tip: "Картинка: Ctrl+V — из буфера обмена, или выбрать файл", tipPos: "right", id: "image-btn",
+      onclick: () => imagePicker.click() }),
     ibtn({ icon: "fit", tip: "Показать всё (F)", tipPos: "right", onclick: fitToContent }),
     ibtn({ icon: "trash", tip: "Очистить доску", tipPos: "right", danger: true, onclick: askClear }));
   toolbar.append(tools, colors, widths, actions);
@@ -509,6 +520,7 @@ export function startBoard(opts) {
   function drawStroke(c, s) {
   const p = s.pts;
   if (!p || p.length < 2) return;
+  if (s.tool === "image") { drawPicture(c, s); return; }
   c.save();
   c.globalCompositeOperation = s.tool === "eraser" ? "destination-out" : "source-over";
   c.strokeStyle = c.fillStyle = s.tool === "eraser" ? "#000" : s.color;
@@ -579,6 +591,204 @@ export function startBoard(opts) {
   stage.style.backgroundPosition = `${state.view.x}px ${state.view.y}px`;
   $("zoom-value").textContent = Math.round(state.view.scale * 100) + "%";
   }
+
+  /* ------------------------------------------------------------ картинки */
+
+  // Картинка на доске — элемент tool=image: pts — углы [x0, y0, x1, y1], image — ключ файла на сервере.
+  // Файл скачивается один раз и рисуется на холсте; пока не загружен — рамка-заглушка.
+  const IMAGE_MAX_SIDE = 4096;           // крупнее — уменьшается перед отправкой
+  const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+  const pictures = new Map();            // ключ -> {status: loading|ready|error, img, ready: Promise}
+
+  function picture(key) {
+  let rec = pictures.get(key);
+  if (!rec) {
+    rec = { status: "loading", img: null };
+    rec.ready = (async () => {
+      try {
+        if (!host.loadImage) throw new Error("no loader");
+        rec.img = await decodeImage(await host.loadImage(BOARD_ID, key));
+        rec.status = "ready";
+      } catch {
+        rec.status = "error";
+      }
+      state.committedDirty = true;
+      invalidate();
+    })();
+    pictures.set(key, rec);
+  }
+  return rec;
+  }
+
+  function drawPicture(c, s) {
+  const [x0, y0, x1, y1] = s.pts;
+  const w = x1 - x0, h = y1 - y0;
+  const rec = picture(s.image);
+  c.save();
+  c.globalCompositeOperation = "source-over";
+  if (rec.status === "ready") {
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(rec.img, x0, y0, w, h);
+  } else {
+    // Заглушка: картинка ещё грузится (или недоступна) — место на доске видно сразу.
+    const line = 1.5 / (c.getTransform().a || 1) * state.dpr;
+    c.fillStyle = rec.status === "error" ? "rgba(229, 72, 77, 0.06)" : "rgba(113, 119, 248, 0.07)";
+    c.fillRect(x0, y0, w, h);
+    c.strokeStyle = rec.status === "error" ? "rgba(229, 72, 77, 0.55)" : "rgba(113, 119, 248, 0.5)";
+    c.lineWidth = line;
+    c.setLineDash([6 * line, 4 * line]);
+    c.strokeRect(x0, y0, w, h);
+  }
+  c.restore();
+  }
+
+  async function decodeImage(blob) {
+  if (window.createImageBitmap) return await createImageBitmap(blob);
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  }
+
+  function canvasBlob(c, type, quality) {
+  return new Promise((resolve) => c.toBlob(resolve, type, quality));
+  }
+
+  /* Картинка перед отправкой перекодируется: метаданные (место съёмки, устройство) не уходят
+     на сервер, большие снимки уменьшаются до IMAGE_MAX_SIDE и укладываются в лимит размера. */
+  async function prepareImage(file, maxBytes) {
+  if (!IMAGE_TYPES.includes(file.type)) throw new Error("Поддерживаются картинки PNG, JPEG, GIF и WebP");
+  let source;
+  try { source = await decodeImage(file); } catch { throw new Error("Не удалось прочитать картинку"); }
+  const sw = source.width, sh = source.height;
+  if (!sw || !sh) throw new Error("Не удалось прочитать картинку");
+  let k = Math.min(1, IMAGE_MAX_SIDE / Math.max(sw, sh));
+  const photo = file.type === "image/jpeg";
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(sw * k));
+    c.height = Math.max(1, Math.round(sh * k));
+    const g = c.getContext("2d");
+    g.imageSmoothingQuality = "high";
+    // Скриншоты — PNG без потерь; фото и слишком тяжёлые PNG — JPEG на белом фоне доски.
+    const lossy = photo || attempt > 0;
+    if (lossy) { g.fillStyle = PAPER; g.fillRect(0, 0, c.width, c.height); }
+    g.drawImage(source, 0, 0, c.width, c.height);
+    const blob = await canvasBlob(c, lossy ? "image/jpeg" : "image/png", lossy ? 0.9 : undefined);
+    if (blob && blob.size <= maxBytes) {
+      source.close?.();
+      return { blob, img: c, width: c.width, height: c.height, scale: k };
+    }
+    if (attempt > 0 || photo) k *= 0.75;
+  }
+  source.close?.();
+  throw new Error(`Картинка слишком большая: больше ${Math.round(maxBytes / 1048576)} МБ даже после сжатия`);
+  }
+
+  let lastPointer = null;               // где указатель над холстом (экранные координаты)
+  let imageBusy = 0;
+
+  /* Вставка: картинки ставятся по центру в точке at (экран) или в центре видимой части доски. */
+  async function placeImages(files, at) {
+  if (!state.ready) { toast("Нет связи: дождитесь подключения", "error"); return; }
+  if (!host.uploadImage) return;
+  const list = files.filter(Boolean).slice(0, 10);
+  if (!list.length) return;
+  const r = canvas.getBoundingClientRect();
+  const anchor = at || { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const maxBytes = state.limits.maxImageBytes || 5 * 1048576;
+  const dpr = window.devicePixelRatio || 1;
+  imageBusy += 1;
+  setStatus("Загрузка картинки…", "gray");
+  let placed = 0;
+  try {
+    for (const [i, file] of list.entries()) {
+      let ready;
+      try {
+        ready = await prepareImage(file, maxBytes);
+      } catch (err) {
+        toast(err.message, "error");
+        continue;
+      }
+      let stored;
+      try {
+        stored = await host.uploadImage(BOARD_ID, ready.blob);
+      } catch (err) {
+        toast(err.status === 413 ? `Картинка больше ${Math.round(maxBytes / 1048576)} МБ`
+          : err.message || "Не удалось загрузить картинку", "error");
+        if (err.status === 409 || err.status === 429) break;
+        continue;
+      }
+      pictures.set(stored.key, { status: "ready", img: ready.img, ready: Promise.resolve() });
+      // Скриншот с экрана высокой плотности — в его «настоящем» размере, но не больше 60% видимой доски.
+      const natW = ready.width / ready.scale / dpr, natH = ready.height / ready.scale / dpr;
+      const fit = Math.min(1, (r.width * 0.6) / state.view.scale / natW, (r.height * 0.6) / state.view.scale / natH);
+      const w = natW * fit, h = natH * fit;
+      const c = toWorld(anchor.x + i * 24, anchor.y + i * 24);
+      const x0 = round1(c.x - w / 2), y0 = round1(c.y - h / 2);
+      state.redo = [];
+      commitMine({ id: randomKey(), tool: "image", color: "#000000", width: 1,
+        pts: [x0, y0, round1(x0 + Math.max(1, w)), round1(y0 + Math.max(1, h))], image: stored.key });
+      placed += 1;
+    }
+  } finally {
+    imageBusy -= 1;
+    if (state.ready && !imageBusy) setStatus("В сети", "green");
+    syncToolbar();
+  }
+  if (placed) toast(placed === 1 ? "Картинка добавлена" : `Добавлено картинок: ${placed}`, "ok");
+  }
+
+  function imageFiles(list) {
+  return [...(list || [])].filter((f) => f && f.type && f.type.startsWith("image/"));
+  }
+
+  const imagePicker = el("input", { type: "file", accept: IMAGE_TYPES.join(","), multiple: true, hidden: true });
+  imagePicker.addEventListener("change", () => {
+  const files = imageFiles(imagePicker.files);
+  imagePicker.value = "";
+  placeImages(files);
+  });
+  opts.root.append(imagePicker);
+
+  // Ctrl+V: картинка из буфера обмена (скриншот, скопированное изображение). В полях ввода — обычная вставка.
+  listen(document, "paste", (e) => {
+  if (!onScreen()) return;
+  const t = e.target;
+  if (t instanceof Element && t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], dialog[open], .chat")) return;
+  const items = [...(e.clipboardData?.items || [])];
+  const files = items.filter((it) => it.kind === "file" && it.type.startsWith("image/")).map((it) => it.getAsFile());
+  e.preventDefault();
+  if (!files.length) {
+    toast("В буфере обмена нет картинки: скопируйте скриншот или изображение и вставьте снова");
+    return;
+  }
+  placeImages(files, lastPointer);
+  });
+
+  // Перетаскивание файлов картинок на доску.
+  stage.addEventListener("dragover", (e) => {
+  if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+  stage.classList.add("dropping");
+  });
+  stage.addEventListener("dragleave", (e) => { if (e.target === stage || !stage.contains(e.relatedTarget)) stage.classList.remove("dropping"); });
+  stage.addEventListener("drop", (e) => {
+  stage.classList.remove("dropping");
+  const files = imageFiles(e.dataTransfer?.files);
+  if (!files.length) return;
+  e.preventDefault();
+  placeImages(files, { x: e.clientX, y: e.clientY });
+  });
+
+  cleanups.push(() => { for (const rec of pictures.values()) rec.img?.close?.(); pictures.clear(); });
 
   /* ------------------------------------------------------------ модель штрихов */
 
@@ -692,6 +902,7 @@ export function startBoard(opts) {
   });
 
   canvas.addEventListener("pointermove", (e) => {
+  lastPointer = { x: e.clientX, y: e.clientY };
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   sendCursor(e);
   if (!gesture) return;
@@ -758,10 +969,14 @@ export function startBoard(opts) {
   }
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
-  canvas.addEventListener("pointerleave", () => { cursorPending = { t: "cursor", x: null, y: null }; flushCursor(); });
+  canvas.addEventListener("pointerleave", () => { lastPointer = null; cursorPending = { t: "cursor", x: null, y: null }; flushCursor(); });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
-  function strokePayload(s) { return { id: s.id, tool: s.tool, color: s.color, width: s.width, pts: s.pts }; }
+  function strokePayload(s) {
+  const p = { id: s.id, tool: s.tool, color: s.color, width: s.width, pts: s.pts };
+  if (s.image) p.image = s.image;
+  return p;
+  }
 
   /* Штрих рисуется локально и уходит на сервер одним сообщением после отпускания. */
   function finishMine(cancelled) {
@@ -914,9 +1129,10 @@ export function startBoard(opts) {
 
   /* ------------------------------------------------------------ экспорт и диалоги */
 
-  function exportPng() {
+  async function exportPng() {
   const b = bounds(state.strokes);
   if (!b) { toast("Доска пуста"); return; }
+  await Promise.all(state.strokes.filter((s) => s.image).map((s) => picture(s.image).ready));
   const pad = 32;
   const w = b.maxX - b.minX + pad * 2, h = b.maxY - b.minY + pad * 2;
   const k = Math.min(2, 8192 / w, 8192 / h);
@@ -967,8 +1183,18 @@ export function startBoard(opts) {
   try {
     if (!state.ready) throw new Error("Нет связи: дождитесь подключения");
     const title = $("board-title").textContent;
-    const data = { format: "doska", version: 1, title, exported_at: new Date().toISOString(),
-      strokes: state.strokes.map((s) => ({ tool: s.tool, color: s.color, width: s.width, pts: s.pts })) };
+    const strokes = state.strokes.map((s) => {
+      const out = { tool: s.tool, color: s.color, width: s.width, pts: s.pts };
+      if (s.image) out.image = s.image;
+      return out;
+    });
+    // Картинки — внутри файла (data:URL): файл переносится на другую доску целиком.
+    const images = {};
+    for (const key of new Set(strokes.filter((s) => s.image).map((s) => s.image))) {
+      images[key] = await blobDataUrl(await host.loadImage(BOARD_ID, key));
+    }
+    const data = { format: "doska", version: 1, title, exported_at: new Date().toISOString(), strokes,
+      ...(Object.keys(images).length ? { images } : {}) };
     saveBlob(new Blob([boardFileText(data)], { type: "application/json" }), safeFileName(data.title) + ".doska.json");
     toast(`Выгружено: ${data.strokes.length} ${strokesWord(data.strokes.length)}`, "ok");
   } catch (err) {
@@ -1398,6 +1624,8 @@ export function startBoard(opts) {
   $("board-title").textContent = msg.board.title || "Без названия";
   rememberBoard(msg.board);
 
+  // Картинки, которые не удалось скачать (обрыв связи), загрузятся заново.
+  for (const [key, rec] of pictures) if (rec.status === "error") pictures.delete(key);
   // Снимок сервера — источник истины; неподтверждённые свои штрихи отправляем повторно.
   const unsent = [...state.pending.values()];
   state.strokes = [];

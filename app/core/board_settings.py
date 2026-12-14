@@ -29,6 +29,10 @@ class BoardSettings:
         self.chat_keep = _int_env('BOARD_CHAT_KEEP', 300, 1, 10000)          # сообщений в истории чата
         self.max_import_bytes = _int_env('BOARD_MAX_IMPORT_BYTES', 16 * 1024 * 1024, 1024, 256 * 1024 * 1024)
         self.imports_per_minute = _int_env('BOARD_IMPORTS_PER_MINUTE', 10, 1, 10000)
+        # Картинки на доске (вставка из буфера обмена): размер файла, число на доске, загрузок в минуту.
+        self.max_image_bytes = _int_env('BOARD_MAX_IMAGE_BYTES', 5 * 1024 * 1024, 64 * 1024, 64 * 1024 * 1024)
+        self.max_images = _int_env('BOARD_MAX_IMAGES', 300, 1, 100000)
+        self.images_per_minute = _int_env('BOARD_IMAGES_PER_MINUTE', 30, 1, 10000)
         self.autosave_minutes = _int_env('BOARD_AUTOSAVE_MINUTES', 2, AUTOSAVE_MIN_MINUTES,
                                          AUTOSAVE_MAX_MINUTES)
         self.retention_days = _int_env('BOARD_RETENTION_DAYS', 365, 1, 3650)  # удалить доску без входов

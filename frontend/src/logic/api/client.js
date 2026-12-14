@@ -57,19 +57,22 @@ function errorMessage(status, payload) {
   return translateErrorMessage(status, payload?.error?.message)
 }
 
-async function rawFetch(path, { method, body, token, signal }) {
+// Тело: объект — JSON, Blob (картинка, файл) — как есть со своим типом.
+// asBlob: успешный ответ — двоичный (картинка), ошибка — по-прежнему JSON.
+async function rawFetch(path, { method, body, token, signal, asBlob = false }) {
   const headers = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const binary = typeof Blob !== 'undefined' && body instanceof Blob
+  if (body !== undefined) headers['Content-Type'] = binary ? body.type || 'application/octet-stream' : 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(path, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
     signal,
   })
   let data = null
   try {
-    data = await res.json()
+    data = asBlob && res.ok ? await res.blob() : await res.json()
   } catch {
     data = null
   }
@@ -77,7 +80,7 @@ async function rawFetch(path, { method, body, token, signal }) {
 }
 
 export async function apiFetch(path, opts = {}) {
-  const { method = 'GET', body, auth = true, retry = true, timeout = 30000, optionalAuth = false } = opts
+  const { method = 'GET', body, auth = true, retry = true, timeout = 30000, optionalAuth = false, asBlob = false } = opts
   const token = auth && tokenProvider ? tokenProvider() : null
   // Background telemetry requires an existing session; it must not clear or refresh it.
   if (optionalAuth && !token) return null
@@ -85,7 +88,7 @@ export async function apiFetch(path, opts = {}) {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), timeout)
     try {
-      return await rawFetch(path, { method, body, token: callToken, signal: ctrl.signal })
+      return await rawFetch(path, { method, body, token: callToken, signal: ctrl.signal, asBlob })
     } catch (e) {
       if (e?.name === 'AbortError') {
         throw new ApiError(0, translateErrorMessage(0, 'Request timeout'), {

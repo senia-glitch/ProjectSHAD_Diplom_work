@@ -2,6 +2,7 @@
 import {
   createBoard, createPost, deleteBoard, fetchBlogAuthor, fetchBlogAuthors, fetchBlogComments, fetchBlogFeed,
   fetchBlogPost, fetchJoinedBoards, fetchMyBoards, fetchMyPosts, importBoard, postBlogComment, removeBlogComment,
+  fetchBoardImage, postBoardImage,
   openLessonBoardRequest, removePost, resolveBoard, testingRequest, toggleBlogLike, updatePost, ApiError,
 } from '../api/index.js'
 import { useAuthStore } from '../store/index.js'
@@ -48,6 +49,9 @@ export const findBoardByCode = (code) => resolveBoard(code)
 export const openLessonBoard = (lessonId) => openLessonBoardRequest(lessonId)
 export const removeBoard = (id) => deleteBoard(id)
 export const uploadBoardFile = explained((id, body) => importBoard(id, body))
+// Картинка, вставленная на доску: файл уходит на сервер, на доске её ставит штрих tool=image.
+export const uploadBoardImage = (id, blob) => postBoardImage(id, blob)
+export const loadBoardImage = (id, key) => fetchBoardImage(id, key)
 
 // Токен для первого сообщения WebSocket доски. forceRefresh — после отказа сервера по истёкшей сессии.
 export async function boardSocketToken({ forceRefresh = false } = {}) {

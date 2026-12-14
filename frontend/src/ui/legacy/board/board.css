@@ -149,6 +149,8 @@
   background-image: radial-gradient(circle, var(--paper-dot) 1px, transparent 1.2px); touch-action: none; cursor: crosshair; }
 .board-page .stage[data-tool="hand"], .board-page .stage.space { cursor: grab; }
 .board-page .stage.panning { cursor: grabbing; }
+/* Перетаскивание картинки на доску: рамка показывает, что файл можно отпустить. */
+.board-page .stage.dropping { outline: 2px dashed var(--accent, #7177f8); outline-offset: -6px; }
 .board-page .stage[data-tool="eraser"] { cursor: cell; }
 .board-page #canvas { position: absolute; inset: 0; display: block; touch-action: none; }
 .board-page .cursors { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }

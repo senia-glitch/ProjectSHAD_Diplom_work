@@ -331,6 +331,24 @@ class BoardStroke(SQLModel, table=True):
     color: str = Field(sa_column=sa.Column(sa.String(7), nullable=False))
     width: int = Field(sa_column=sa.Column(sa.SmallInteger, nullable=False))
     points: str = Field(sa_column=sa.Column(sa.Text, nullable=False))
+    # Картинка (tool = image): ключ файла в board_images; pts — углы [x0, y0, x1, y1].
+    image: Optional[str] = Field(default=None, sa_column=sa.Column(sa.String(40), nullable=True))
+    created_at: Optional[datetime] = Field(default=None, sa_column=sa.Column(
+        sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")))
+
+
+class BoardImage(SQLModel, table=True):
+    """Картинка, вставленная на доску (скриншот, фото). Файл хранится в БД; на доске его
+    показывает элемент board_strokes с tool = image. Неиспользуемые файлы удаляет автосохранение."""
+    __tablename__ = "board_images"
+    board_id: str = Field(sa_column=sa.Column(sa.String(40), sa.ForeignKey("boards.id", ondelete="CASCADE"), primary_key=True))
+    image_key: str = Field(sa_column=sa.Column(sa.String(40), primary_key=True))
+    author_key: str = Field(sa_column=sa.Column(sa.String(40), nullable=False))
+    mime: str = Field(sa_column=sa.Column(sa.String(16), nullable=False))
+    width: int = Field(sa_column=sa.Column(sa.Integer, nullable=False))
+    height: int = Field(sa_column=sa.Column(sa.Integer, nullable=False))
+    size: int = Field(sa_column=sa.Column(sa.Integer, nullable=False))
+    data: bytes = Field(sa_column=sa.Column(sa.LargeBinary, nullable=False))
     created_at: Optional[datetime] = Field(default=None, sa_column=sa.Column(
         sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")))
 

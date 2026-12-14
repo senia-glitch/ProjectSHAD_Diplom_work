@@ -1,5 +1,7 @@
 """Внешние сценарии доски репетитора: создание, вход по ссылке и коду, совместная работа через WebSocket, загрузка файла."""
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import math
@@ -8,7 +10,7 @@ import secrets
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Path, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Path, Request, Response, WebSocket, WebSocketDisconnect
 from fastbase import BaseHTTPError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from core import CoreError, NotFoundError, run
@@ -23,12 +25,13 @@ from app.scenarios.boards.boards import (BOARD_ID_PATTERN, CHAT_MAX_CHARS, KEY_P
                                   BoardFile, BoardList, ChatTextDTO, CodeDTO, CreateBoardDTO, Done, JoinedBoardList,
                                          MemberBoardDTO, OwnedBoardDTO, OwnerDTO, SetCodeDTO, StrokeDTO,
                                          UserRefDTO, LessonBoardDTO, LessonBoardRef, checked_code, author_tag,
-                                         user_key)
+                                         user_key, BoardIdDTO, ImageRefDTO, StoreImageDTO, StoredImage)
 
 router = APIRouter(tags=['boards'])
 log = logging.getLogger('app.board')
 _create_limiter = KeyedRateLimiter(cfg.creates_per_minute)
 _import_limiter = KeyedRateLimiter(cfg.imports_per_minute)
+_image_limiter = KeyedRateLimiter(cfg.images_per_minute)
 guard = EntryGuard(cfg.handshakes_per_minute, cfg.ip_code_failures, cfg.board_code_failures,
                    cfg.code_failure_window, cfg.code_lock_seconds, cfg.global_code_failures)
 _BOARD_ID = re.compile(BOARD_ID_PATTERN)
@@ -86,7 +89,8 @@ def autosave_minutes() -> int:
 
 def limits() -> dict:
     return {'maxStrokes': cfg.max_strokes, 'maxValues': cfg.max_values, 'maxPeers': cfg.max_peers,
-            'chatKeep': cfg.chat_keep, 'chatMaxChars': CHAT_MAX_CHARS, 'autosaveMinutes': autosave_minutes()}
+            'chatKeep': cfg.chat_keep, 'chatMaxChars': CHAT_MAX_CHARS, 'autosaveMinutes': autosave_minutes(),
+            'maxImageBytes': cfg.max_image_bytes}
 
 
 def clean_name(value: str) -> str:
@@ -164,16 +168,73 @@ class ImportRequest(BaseModel):
     board: BoardFile
 
 
-async def _read_limited(request: Request, limit: int) -> bytes:
+def _megabytes(limit: int) -> str:
+    return f'{limit / (1024 * 1024):g} МБ'
+
+
+async def _read_limited(request: Request, limit: int, what: str = 'Файл') -> bytes:
     declared = request.headers.get('content-length')
     if declared and declared.isdigit() and int(declared) > limit:
-        raise PayloadTooLarge(f'Файл больше {limit // (1024 * 1024)} МБ')
+        raise PayloadTooLarge(f'{what} больше {_megabytes(limit)}')
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
         if len(body) > limit:
-            raise PayloadTooLarge(f'Файл больше {limit // (1024 * 1024)} МБ')
+            raise PayloadTooLarge(f'{what} больше {_megabytes(limit)}')
     return bytes(body)
+
+
+async def _require_member(request: Request, board_id: str, user: dict) -> str:
+    """Картинки доски доступны только её участникам: создателю, вошедшим по коду и участникам урока."""
+    author = user_key(user['user_id'])
+    denied, _ = await admit(_client(request), board_id, author, '', user['user_id'])
+    if denied in ('not_found', 'lesson_only'):
+        raise NotFoundError('Доска не найдена')
+    if denied == 'banned':
+        raise Banned('Вы исключены из этой доски')
+    if denied:
+        raise WrongCode('Сначала войдите на доску по коду')
+    return author
+
+
+def _decode_data_url(value: str, limit: int) -> bytes:
+    head, sep, payload = value.partition(',')
+    if not sep or not head.startswith('data:') or not head.endswith(';base64'):
+        raise BadBoardFile('Картинка в файле доски повреждена')
+    if len(payload) > limit * 4 // 3 + 4:
+        raise PayloadTooLarge(f'Картинка в файле больше {_megabytes(limit)}')
+    try:
+        return base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError):
+        raise BadBoardFile('Картинка в файле доски повреждена')
+
+
+@router.post('/boards/{board_id}/images', status_code=201, response_model=StoredImage)
+@external_scenario('boards.image_upload', core='boards.store_image')
+async def upload_board_image(request: Request, board_id: str = Path(pattern=BOARD_ID_PATTERN),
+                             user: dict = Depends(get_current_user)):
+    """Картинка из буфера обмена или файла: тело запроса — сам файл. Ставит её на доску клиент штрихом tool=image."""
+    if not _image_limiter.allow(str(user['user_id'])):
+        raise TooManyRequests('Слишком много картинок подряд, подождите минуту')
+    data = await _read_limited(request, cfg.max_image_bytes, 'Картинка')
+    author = await _require_member(request, board_id, user)
+    return await run('boards.store_image', StoreImageDTO(board_id=board_id, author=author, data=data,
+                                                         max_images=cfg.max_images))
+
+
+@router.get('/boards/{board_id}/images/{key}')
+@external_scenario('boards.image', core='boards.image')
+async def board_image(request: Request, board_id: str = Path(pattern=BOARD_ID_PATTERN),
+                      key: str = Path(pattern=KEY_PATTERN), user: dict = Depends(get_current_user)):
+    await _require_member(request, board_id, user)
+    image = await run('boards.image', ImageRefDTO(board_id=board_id, key=key))
+    # Файл под ключом не меняется: браузер кеширует его на сутки и только для этого входа (Vary),
+    # запрос без токена из кеша не получит. Тип проверен по содержимому при загрузке.
+    return Response(content=image.data, media_type=image.mime, headers={
+        'Cache-Control': 'private, max-age=86400',
+        'Vary': 'Authorization',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox"})
 
 
 @router.post('/boards/{board_id}/import')
@@ -204,10 +265,29 @@ async def import_board(request: Request, board_id: str = Path(pattern=BOARD_ID_P
     if denied:
         raise TooManyRequests('Слишком много неверных кодов, попробуйте позже')
 
+    # Картинки из файла получают новые ключи на этой доске. Картинка без файла остаётся,
+    # только если она уже есть на этой доске (файл выгружен отсюда же), иначе пропускается.
+    used = {s.image for s in req.board.strokes if s.image}
+    renamed = {}
+    for old_key in sorted(used & req.board.images.keys()):
+        data = _decode_data_url(req.board.images[old_key], cfg.max_image_bytes)
+        stored = await run('boards.store_image', StoreImageDTO(board_id=board_id, author=author, data=data,
+                                                               max_images=cfg.max_images))
+        renamed[old_key] = stored.key
+    known = set((await run('boards.image_keys', BoardIdDTO(board_id=board_id))).keys) if used - renamed.keys() else set()
+    strokes = []
+    for s in req.board.strokes:
+        if s.image:
+            if s.image in renamed:
+                s = s.model_copy(update={'image': renamed[s.image]})
+            elif s.image not in known:
+                continue
+        strokes.append(s)
+
     room = await hub.open(board_id)
     try:
         replace = req.mode == 'replace'
-        records = [room.make_stroke(s, secrets.token_urlsafe(15), author) for s in req.board.strokes]
+        records = [room.make_stroke(s, secrets.token_urlsafe(15), author) for s in strokes]
         values = sum(r.values for r in records)
         if replace:
             if len(records) > cfg.max_strokes or values > cfg.max_values:

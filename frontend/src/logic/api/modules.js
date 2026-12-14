@@ -16,6 +16,11 @@ export const resolveBoard = (code) => apiFetch(`${V1}/boards/resolve`, { method:
 export const deleteBoard = (id) => apiFetch(`${V1}/boards/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const importBoard = (id, body) =>
   apiFetch(`${V1}/boards/${encodeURIComponent(id)}/import`, { method: 'POST', body, timeout: 120000 })
+// Картинка доски: загрузка файла (Blob) и получение по ключу.
+export const postBoardImage = (id, blob) =>
+  apiFetch(`${V1}/boards/${encodeURIComponent(id)}/images`, { method: 'POST', body: blob, timeout: 120000 })
+export const fetchBoardImage = (id, key) =>
+  apiFetch(`${V1}/boards/${encodeURIComponent(id)}/images/${encodeURIComponent(key)}`, { asBlob: true, timeout: 60000 })
 
 // ---------- блог ----------
 export const fetchBlogFeed = (params) => apiFetch(withQuery(`${V1}/blog/posts`, params), { auth: true })

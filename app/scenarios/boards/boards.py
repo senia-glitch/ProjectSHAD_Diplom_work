@@ -13,17 +13,18 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
-from core import BaseScenario, ConflictError, NotFoundError, register_scenario
+from pydantic import BaseModel, Field, field_validator, model_validator
+from core import BaseScenario, ConflictError, NotFoundError, ValidationError, register_scenario
 
 from app.utils.clock import to_local, utc_now
+from app.utils.images import ImageError, sniff_image
 from app.utils.notifications import user_offset
 from app.utils.participants import is_cancelled_row
 
 BOARD_ID_PATTERN = r'^[A-Za-z0-9_-]{16,40}$'
 KEY_PATTERN = r'^[A-Za-z0-9_-]{8,40}$'
 COORD_LIMIT = 1_000_000
-Tool = Literal['pen', 'eraser', 'line', 'rect', 'ellipse']
+Tool = Literal['pen', 'eraser', 'line', 'rect', 'ellipse', 'image']
 
 # ---------------------------------------------------------------- код входа
 
@@ -73,11 +74,13 @@ def author_tag(author: str) -> str:
 # ---------------------------------------------------------------- штрихи и файл доски
 
 class StrokeData(BaseModel):
-    """Содержимое штриха без ключа. pts — плоский список [x0, y0, x1, y1, ...]."""
+    """Содержимое штриха без ключа. pts — плоский список [x0, y0, x1, y1, ...].
+    Картинка — элемент tool = image: image — ключ файла доски, pts — левый верхний и правый нижний углы."""
     tool: Tool
     color: str = Field(pattern=r'^#[0-9a-fA-F]{6}$')
     width: int = Field(ge=1, le=500)  # единый размер инструмента: ползунок 1–500
     pts: list[float] = Field(min_length=2, max_length=8000)
+    image: str | None = Field(default=None, pattern=KEY_PATTERN)
 
     @field_validator('pts')
     @classmethod
@@ -93,6 +96,18 @@ class StrokeData(BaseModel):
     def lower_color(cls, value):
         return value.lower()
 
+    @model_validator(mode='after')
+    def check_image(self):
+        if self.tool == 'image':
+            if not self.image:
+                raise ValueError('image key required')
+            p = self.pts
+            if len(p) != 4 or p[2] <= p[0] or p[3] <= p[1]:
+                raise ValueError('image needs pts [x0, y0, x1, y1] with x1 > x0 and y1 > y0')
+        elif self.image is not None:
+            raise ValueError('image key is allowed only for tool=image')
+        return self
+
 
 class StrokeDTO(StrokeData):
     """Законченный штрих с ключом, который назначает клиент."""
@@ -106,6 +121,15 @@ class BoardFile(BaseModel):
     title: str = Field(default='', max_length=120)
     exported_at: datetime | None = None
     strokes: list[StrokeData] = Field(default_factory=list)
+    # Картинки доски: ключ -> data:URL (base64). Без них элементы-картинки из файла не загружаются.
+    images: dict[str, str] = Field(default_factory=dict, max_length=1000)
+
+    @field_validator('images')
+    @classmethod
+    def check_image_keys(cls, value):
+        if not all(re.match(KEY_PATTERN, k) for k in value):
+            raise ValueError('bad image key')
+        return value
 
     @field_validator('title')
     @classmethod
@@ -157,6 +181,7 @@ class StoredStroke(BaseModel):
     color: str
     width: int
     pts_json: str
+    image: str | None = None
 
 
 class StoredChat(BaseModel):
@@ -280,15 +305,17 @@ class CountResponse(BaseModel):
 def _stroke_arrays(strokes: list[StoredStroke]) -> dict:
     return {'keys': [s.key for s in strokes], 'authors': [s.author for s in strokes],
             'tools': [s.tool for s in strokes], 'colors': [s.color for s in strokes],
-            'widths': [s.width for s in strokes], 'points': [s.pts_json for s in strokes]}
+            'widths': [s.width for s in strokes], 'points': [s.pts_json for s in strokes],
+            'images': [s.image for s in strokes]}
 
 
 _INSERT_STROKES = (
-    'INSERT INTO board_strokes (board_id, stroke_key, author_key, tool, color, width, points) '
-    'SELECT {board}, u.k, u.a, u.t, u.c, u.w, u.p '
+    'INSERT INTO board_strokes (board_id, stroke_key, author_key, tool, color, width, points, image) '
+    'SELECT {board}, u.k, u.a, u.t, u.c, u.w, u.p, u.i '
     'FROM unnest(CAST(:keys AS varchar[]), CAST(:authors AS varchar[]), CAST(:tools AS varchar[]), '
-    'CAST(:colors AS varchar[]), CAST(:widths AS smallint[]), CAST(:points AS text[])) '
-    'WITH ORDINALITY AS u(k, a, t, c, w, p, n) ORDER BY u.n')
+    'CAST(:colors AS varchar[]), CAST(:widths AS smallint[]), CAST(:points AS text[]), '
+    'CAST(:images AS varchar[])) '
+    'WITH ORDINALITY AS u(k, a, t, c, w, p, i, n) ORDER BY u.n')
 
 
 CODE_TAKEN = 'Такой код уже используется: выберите другой'
@@ -485,7 +512,7 @@ class LoadBoard(BaseScenario):
         if not boards:
             raise NotFoundError('Доска не найдена')
         strokes = await self._db.query(
-            'SELECT stroke_key, author_key, tool, color, width, points FROM board_strokes '
+            'SELECT stroke_key, author_key, tool, color, width, points, image FROM board_strokes '
             'WHERE board_id = :id ORDER BY id', {'id': dto.board_id})
         chat = await self._db.query(
             'SELECT author_key, name, color, text, created_at FROM board_chat_messages '
@@ -493,7 +520,8 @@ class LoadBoard(BaseScenario):
         return BoardSnapshot(
             **boards[0],
             strokes=[StoredStroke(key=r['stroke_key'], author=r['author_key'], tool=r['tool'], color=r['color'],
-                                  width=r['width'], pts_json=r['points']) for r in strokes],
+                                  width=r['width'], pts_json=r['points'], image=r.get('image'))
+                     for r in strokes],
             chat=[StoredChat(author=r['author_key'], name=r['name'], color=r['color'], text=r['text'],
                              at=r['created_at']) for r in chat])
 
@@ -520,6 +548,14 @@ class SaveBoard(BaseScenario):
             params, channel='write')
         if not rows:
             raise NotFoundError('Доска удалена')
+        # Файлы картинок, которых на доске больше нет (отменили, очистили доску). Свежие не трогаем:
+        # картинку могли только что загрузить и ещё не поставить, или вернуть повтором отменённого.
+        await self._db.query(
+            'DELETE FROM board_images WHERE board_id = CAST(:board AS varchar) '
+            'AND created_at < now() - make_interval(hours => CAST(:hours AS integer)) '
+            'AND NOT (image_key = ANY(CAST(:used AS varchar[])))',
+            {'board': dto.board_id, 'hours': IMAGE_GRACE_HOURS,
+             'used': sorted({s.image for s in dto.strokes if s.image})}, channel='write')
         return SaveResult(saved_at=rows[0]['saved_at'])
 
 
@@ -635,3 +671,78 @@ class BoardUserName(BaseScenario):
     async def execute(self, dto):
         user = await self._db.read('users', dto.user_id)
         return UserName(found=True, name=user['full_name']) if user else UserName(found=False)
+
+
+# ---------------------------------------------------------------- картинки
+
+IMAGE_GRACE_HOURS = 24  # неиспользуемый файл картинки живёт сутки: успеть поставить или вернуть отменённое
+
+
+class StoreImageDTO(BaseModel):
+    board_id: str = Field(pattern=BOARD_ID_PATTERN)
+    author: str
+    data: bytes
+    max_images: int = Field(ge=1)
+
+
+class StoredImage(BaseModel):
+    key: str
+    mime: str
+    width: int
+    height: int
+
+
+class ImageRefDTO(BaseModel):
+    board_id: str = Field(pattern=BOARD_ID_PATTERN)
+    key: str = Field(pattern=KEY_PATTERN)
+
+
+class ImageFile(BaseModel):
+    mime: str
+    data: bytes
+
+
+class ImageKeys(BaseModel):
+    keys: list[str]
+
+
+@register_scenario('boards.store_image', dto=StoreImageDTO, response=StoredImage)
+class StoreBoardImage(BaseScenario):
+    """Картинка проверяется по содержимому (PNG, JPEG, GIF, WebP) и получает новый ключ на этой доске."""
+    async def execute(self, dto):
+        try:
+            mime, width, height = sniff_image(dto.data)
+        except ImageError as exc:
+            raise ValidationError(str(exc))
+        key = secrets.token_urlsafe(15)
+        rows = await self._db.query(
+            'INSERT INTO board_images (board_id, image_key, author_key, mime, width, height, size, data) '
+            'SELECT b.id, CAST(:key AS varchar), CAST(:author AS varchar), CAST(:mime AS varchar), '
+            'CAST(:width AS integer), CAST(:height AS integer), CAST(:size AS integer), CAST(:data AS bytea) '
+            'FROM boards b WHERE b.id = CAST(:board AS varchar) '
+            'AND (SELECT count(*) FROM board_images i WHERE i.board_id = b.id) < CAST(:max AS integer) '
+            'RETURNING image_key',
+            {'board': dto.board_id, 'key': key, 'author': dto.author, 'mime': mime, 'width': width,
+             'height': height, 'size': len(dto.data), 'data': dto.data, 'max': dto.max_images}, channel='write')
+        if not rows:
+            raise ConflictError('На доске слишком много картинок: удалите лишние или создайте новую доску')
+        return StoredImage(key=key, mime=mime, width=width, height=height)
+
+
+@register_scenario('boards.image', dto=ImageRefDTO, response=ImageFile)
+class GetBoardImage(BaseScenario):
+    async def execute(self, dto):
+        rows = await self._db.query(
+            'SELECT mime, data FROM board_images WHERE board_id = :board AND image_key = :key',
+            {'board': dto.board_id, 'key': dto.key})
+        if not rows:
+            raise NotFoundError('Картинка не найдена')
+        return ImageFile(mime=rows[0]['mime'], data=bytes(rows[0]['data']))
+
+
+@register_scenario('boards.image_keys', dto=BoardIdDTO, response=ImageKeys)
+class BoardImageKeys(BaseScenario):
+    async def execute(self, dto):
+        rows = await self._db.query('SELECT image_key FROM board_images WHERE board_id = :board',
+                                    {'board': dto.board_id})
+        return ImageKeys(keys=[r['image_key'] for r in rows])
